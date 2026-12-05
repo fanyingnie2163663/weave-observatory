@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
+<title>Weave Embed · Preview Harness</title>
+<style>
+  :root {
+    --bg: #14171b;
+    --bg-2: #1a1e23;
+    --bg-3: #20252b;
+    --line: rgba(255, 255, 255, 0.11);
+    --line-2: rgba(255, 255, 255, 0.2);
+    --fg: #e8e4da;
+    --fg-2: #a6a094;
+    --fg-3: #6f6a61;
+    --accent: #d8a55b;
+    --ok: #7fc8a0;
+    --err: #e08a7e;
+    --mono: "Cascadia Code", "JetBrains Mono", "SF Mono", Consolas, monospace;
+    --sans: "Segoe UI", "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--sans);
+    font-size: 13px;
+    overflow: hidden;
+  }
+  .harness-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg-2);
+    flex: none;
+  }
+  .brand { display: flex; align-items: baseline; gap: 9px; min-width: 0; }
+  .brand .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--accent); align-self: center; flex: none;
+  }
+  .brand b { font-family: Georgia, serif; font-size: 16px; letter-spacing: 0.04em; font-weight: 600; }
+  .brand .ver { font-family: var(--mono); font-size: 10px; color: var(--accent); }
+  .brand .sub { font-size: 11px; color: var(--fg-3); white-space: nowrap; }
+  .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .controls .sep { width: 1px; height: 18px; background: var(--line); margin: 0 3px; }
+  button {
+    height: 26px;
+    padding: 0 9px;
+    border: 1px solid var(--line-2);
+    background: var(--bg-3);
+    color: var(--fg-2);
+    font-family: var(--mono);
+    font-size: 11px;
+    cursor: pointer;
+    transition: color 0.15s, border-color 0.15s, background 0.15s;
+  }
+  button:hover { color: var(--fg); border-color: var(--accent); }
+  button.is-on { color: #191510; background: var(--accent); border-color: var(--accent); }
+  button.is-danger { color: var(--err); border-color: rgba(224, 138, 126, 0.5); }
+  .harness-main {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+  }
+  .stage-wrap {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 10px 12px 12px;
+    gap: 8px;
+  }
+  .stage-meta {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--fg-3);
+    flex: none;
+    min-height: 18px;
+  }
+  .stage-meta b { color: var(--fg); font-weight: 600; }
+  .stage-meta .ok { color: var(--ok); }
+  .stage-meta .warn { color: var(--accent); }
+  .stage-frame {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    border: 1px solid var(--line-2);
+    background: #f1ead9;
+    overflow: hidden;
+  }
+  #runtime {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    display: block;
+    background: #f1ead9;
+  }
+  .log-panel {
+    min-width: 0;
+    min-height: 0;
+    border-left: 1px solid var(--line);
+    background: var(--bg-2);
+    display: flex;
+    flex-direction: column;
+  }
+  .log-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--line);
+    font-size: 11px;
+    color: var(--fg-2);
+  }
+  .log-head b { font-size: 12px; color: var(--fg); font-weight: 600; }
+  .log-head span { font-family: var(--mono); color: var(--fg-3); }
+  .log-head button { margin-left: auto; height: 22px; font-size: 10px; }
+  #log {
+    list-style: none;
+    margin: 0;
+    padding: 6px 0;
+    overflow-y: auto;
+    flex: 1;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    line-height: 1.5;
+  }
+  #log li {
+    display: grid;
+    grid-template-columns: 52px 14px 1fr;
+    gap: 6px;
+    padding: 2px 12px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: var(--fg-2);
+  }
+  #log li .t { color: var(--fg-3); }
+  #log li .d { color: var(--fg-3); text-align: center; }
+  #log li.out .d { color: var(--accent); }
+  #log li.in .d { color: var(--ok); }
+  #log li.sys .d { color: var(--fg-3); }
+  #log li.err { color: var(--err); }
+  #log li.err .d { color: var(--err); }
+  #log li.sys { color: var(--fg-3); }
+  .harness-foot {
+    flex: none;
+    padding: 7px 16px;
+    border-top: 1px solid var(--line);
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--fg-3);
+    display: flex;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  @media (max-width: 900px) {
+    .harness-main { grid-template-columns: 1fr; grid-template-rows: minmax(320px, 1fr) 240px; }
+    .log-panel { border-left: 0; border-top: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<header class="harness-head">
+  <div class="brand">
+    <span class="dot"></span>
+    <b>Weave Embed</b>
+    <span class="ver">v__VERSION__</span>
+    <span class="sub">独立验收页 · 每 2 秒模拟一次 weave:update（+40 虚拟秒）</span>
+  </div>
+  <div class="controls">
+    <button type="button" data-act="theme-light" data-group="theme" class="is-on">纸本 light</button>
+    <button type="button" data-act="theme-dark" data-group="theme">夜色 dark</button>
+    <span class="sep"></span>
+    <button type="button" data-act="live-on" data-group="live" class="is-on">直播 on</button>
+    <button type="button" data-act="live-off" data-group="live">回看 off</button>
+    <span class="sep"></span>
+    <button type="button" data-act="advance">立即推进</button>
+    <button type="button" data-act="pause" id="pauseBtn">暂停模拟</button>
+    <button type="button" data-act="restart" class="is-danger">重新开始</button>
+  </div>
+</header>
+
+<main class="harness-main">
+  <section class="stage-wrap">
+    <div class="stage-meta">
+      <span>数据时间 <b id="nowVal">--</b> / 700s</span>
+      <span>live = <b id="liveVal">--</b></span>
+      <span>theme = <b id="themeVal">--</b></span>
+      <span id="frameStatus" class="warn">等待 iframe 就绪…</span>
+      <span id="updateCount">update × 0</span>
+    </div>
+    <div class="stage-frame">
+      <iframe id="runtime" title="Weave 自包含运行时（iframe srcdoc）" sandbox="allow-scripts"></iframe>
+    </div>
+  </section>
+  <aside class="log-panel">
+    <div class="log-head">
+      <b>消息日志</b>
+      <span id="logCount">0 条</span>
+      <button type="button" data-act="clear-log">清空日志</button>
+    </div>
+    <ol id="log"></ol>
+  </aside>
+</main>
+
+<footer class="harness-foot">
+  <span>WEAVE_HTML 内联 · iframe sandbox="allow-scripts"（无 allow-same-origin，用于验证不依赖 localStorage）</span>
+  <span>build __BUILT_AT__ · runtime v__VERSION__</span>
+</footer>
+
+<script>
+"use strict";
+
+/* ======================== 构建时注入 ======================== */
+var WEAVE_HTML = __WEAVE_HTML_JSON__;
+var BASE_DATA = __BASE_DATA_JSON__;
+var VERSION = "__VERSION__";
+var BUILT_AT = "__BUILT_AT__";
+
+/* ======================== 演示推进参数 ======================== */
+var STEP = 40;
+var MAX = 700;
+var START = 40;
+var INTERVAL_MS = 2000;
+
+/* ======================== 状态 ======================== */
+var state = {
+  now: START,
+  live: true,
+  theme: "light",
+  paused: false,
+  ready: false,
+  initSent: false,
+  updates: 0
+};
+
+var frame = document.getElementById("runtime");
+var logEl = document.getElementById("log");
+var logCountEl = document.getElementById("logCount");
+var nowVal = document.getElementById("nowVal");
+var liveVal = document.getElementById("liveVal");
+var themeVal = document.getElementById("themeVal");
+var frameStatus = document.getElementById("frameStatus");
+var pauseBtn = document.getElementById("pauseBtn");
+var updateCountEl = document.getElementById("updateCount");
+var logCount = 0;
+var timer = null;
+var fallbackTimer = null;
+
+function pad2(n) { return n < 10 ? "0" + n : "" + n; }
+function clockText() {
+  var d = new Date();
+  return pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds());
+}
+
+function addLog(kind, dir, text) {
+  var li = document.createElement("li");
+  li.className = kind;
+  var t = document.createElement("span");
+  t.className = "t";
+  t.textContent = clockText();
+  var d = document.createElement("span");
+  d.className = "d";
+  d.textContent = dir;
+  var m = document.createElement("span");
+  m.textContent = text;
+  li.appendChild(t);
+  li.appendChild(d);
+  li.appendChild(m);
+  logEl.appendChild(li);
+  logCount += 1;
+  while (logEl.children.length > 300) logEl.removeChild(logEl.firstChild);
+  logCountEl.textContent = logCount + " 条";
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function refreshMeta() {
+  nowVal.textContent = state.now + "s";
+  liveVal.textContent = String(state.live);
+  liveVal.className = state.live ? "ok" : "warn";
+  themeVal.textContent = state.theme;
+  updateCountEl.textContent = "update × " + state.updates;
+  pauseBtn.textContent = state.paused ? "继续模拟" : "暂停模拟";
+  pauseBtn.classList.toggle("is-on", state.paused);
+}
+
+/* ======================== 数据快照（模拟直播推进） ======================== */
+function clone(value) { return JSON.parse(JSON.stringify(value)); }
+
+function snapshot(now) {
+  var data = clone(BASE_DATA);
+  var end = Math.max(30, now);
+  data.meta = Object.assign({}, data.meta, {
+    duration: end,
+    playbackSeconds: end,
+    simulated: false,
+    startedAt: data.meta.startedAt || "00:00"
+  });
+  data.agents = (data.agents || []).map(function (agent) {
+    var work = (agent.work || []).filter(function (w) { return w.s < now; }).map(function (w) {
+      return Object.assign({}, w, { e: Math.min(w.e, now) });
+    });
+    return Object.assign({}, agent, { work: work });
+  }).filter(function (agent) { return agent.work.length > 0; });
+  var alive = {};
+  data.agents.forEach(function (a) { alive[a.id] = true; });
+  data.tasks = (data.tasks || []).filter(function (task) {
+    return task.start < now && alive[task.owner];
+  }).map(function (task) { return Object.assign({}, task); });
+  data.events = (data.events || []).filter(function (ev) {
+    return ev.t <= now && (!ev.actor || alive[ev.actor]);
+  });
+  data.messages = (data.messages || []).filter(function (m) {
+    return m.t <= now && alive[m.from] && alive[m.to];
+  });
+  data.blocker = data.blocker ? Object.assign({}, data.blocker) : null;
+  return data;
+}
+
+function describe(msg) {
+  var parts = [msg.type];
+  if (msg.data) {
+    var d = msg.data;
+    parts.push("end=" + d.meta.duration + "s");
+    parts.push("agents=" + (d.agents || []).length);
+    parts.push("events=" + (d.events || []).length);
+  }
+  if (typeof msg.theme === "string") parts.push("theme=" + msg.theme);
+  if (typeof msg.live === "boolean") parts.push("live=" + msg.live);
+  return parts.join("  ");
+}
+
+function post(msg) {
+  if (!frame.contentWindow) {
+    addLog("err", "!!", "iframe contentWindow 不存在：" + msg.type);
+    return;
+  }
+  try {
+    frame.contentWindow.postMessage(msg, "*");
+  } catch (err) {
+    addLog("err", "!!", "postMessage 失败：" + (err && err.message));
+    return;
+  }
+  addLog("out", "->", describe(msg));
+}
+
+function sendUpdate(reason) {
+  if (!state.initSent) return;
+  state.updates += 1;
+  post({ type: "weave:update", data: snapshot(state.now), live: state.live });
+  if (reason) addLog("sys", "..", reason);
+  refreshMeta();
+}
+
+function sendInit(reason) {
+  if (state.initSent) return;
+  state.initSent = true;
+  post({ type: "weave:init", data: snapshot(state.now), theme: state.theme, live: state.live });
+  addLog("sys", "..", reason || "已发送 weave:init（" + state.now + "s, live=" + state.live + ", theme=" + state.theme + "）");
+  refreshMeta();
+}
+
+function startTimer() {
+  if (timer) window.clearInterval(timer);
+  timer = window.setInterval(function () {
+    if (state.paused || !state.initSent) return;
+    if (state.now >= MAX) {
+      state.paused = true;
+      addLog("sys", "..", "已到 700 虚拟秒（演示结束）；点「重新开始」或「继续模拟」可继续");
+      refreshMeta();
+      return;
+    }
+    state.now = Math.min(MAX, state.now + STEP);
+    sendUpdate("推进到 " + state.now + "s");
+  }, INTERVAL_MS);
+}
+
+/* ======================== 父侧消息处理 ======================== */
+function handleChildMessage(ev) {
+  if (!frame.contentWindow || ev.source !== frame.contentWindow) return;
+  var msg = ev.data;
+  if (!msg || typeof msg !== "object" || typeof msg.type !== "string") return;
+  if (msg.type === "weave:ready") {
+    addLog("in", "<-", "weave:ready  version=" + msg.version);
+    frameStatus.textContent = "iframe ready（v" + msg.version + "）";
+    frameStatus.className = "ok";
+    state.ready = true;
+    if (fallbackTimer) { window.clearTimeout(fallbackTimer); fallbackTimer = null; }
+    sendInit("父视图收到 ready，发送首帧数据");
+    startTimer();
+    return;
+  }
+  if (msg.type === "weave:event") {
+    var payloadText = "";
+    try { payloadText = JSON.stringify(msg.payload); } catch (e) { payloadText = String(msg.payload); }
+    if (payloadText && payloadText.length > 180) payloadText = payloadText.slice(0, 180) + "…";
+    addLog(msg.event === "error" ? "err" : "in", "<-", "weave:event  " + msg.event + "  " + payloadText);
+    if (msg.event === "mode") {
+      state.live = !!(msg.payload && msg.payload.live);
+      refreshMeta();
+    }
+    return;
+  }
+  addLog("sys", "<-", "未知子消息：" + msg.type);
+}
+
+window.addEventListener("message", handleChildMessage);
+window.addEventListener("error", function (e) {
+  addLog("err", "!!", "harness error: " + (e.message || e.error));
+});
+window.addEventListener("unhandledrejection", function (e) {
+  addLog("err", "!!", "harness rejection: " + (e.reason && e.reason.message ? e.reason.message : e.reason));
+});
+
+frame.addEventListener("load", function () {
+  addLog("sys", "..", "iframe load 事件");
+  if (!state.ready) {
+    if (fallbackTimer) window.clearTimeout(fallbackTimer);
+    fallbackTimer = window.setTimeout(function () {
+      if (state.ready) return;
+      addLog("sys", "..", "2s 内未收到 weave:ready，兜底发送 weave:init");
+      sendInit("兜底 weave:init");
+      startTimer();
+    }, 2000);
+  }
+});
+
+/* ======================== 控件 ======================== */
+document.addEventListener("click", function (e) {
+  var btn = e.target && e.target.closest ? e.target.closest("button[data-act]") : null;
+  if (!btn) return;
+  var act = btn.getAttribute("data-act");
+  if (act === "theme-light" || act === "theme-dark") {
+    state.theme = act === "theme-dark" ? "dark" : "light";
+    document.querySelectorAll('button[data-group="theme"]').forEach(function (b) {
+      b.classList.toggle("is-on", b === btn);
+    });
+    addLog("sys", "..", "发送 weave:theme " + state.theme);
+    post({ type: "weave:theme", theme: state.theme });
+    refreshMeta();
+  } else if (act === "live-on" || act === "live-off") {
+    state.live = act === "live-on";
+    document.querySelectorAll('button[data-group="live"]').forEach(function (b) {
+      b.classList.toggle("is-on", b === btn);
+    });
+    addLog("sys", "..", "切换 live = " + state.live + "（随下一次 weave:update 下发）");
+    if (state.initSent) sendUpdate("live 切换后补发一帧 update");
+    refreshMeta();
+  } else if (act === "advance") {
+    if (state.now >= MAX) {
+      addLog("sys", "..", "已是 700s，无更多数据");
+    } else {
+      state.now = Math.min(MAX, state.now + STEP);
+      sendUpdate("手动推进到 " + state.now + "s");
+    }
+  } else if (act === "pause") {
+    state.paused = !state.paused;
+    addLog("sys", "..", state.paused ? "暂停自动模拟" : "继续自动模拟");
+    refreshMeta();
+  } else if (act === "restart") {
+    state.now = START;
+    state.updates = 0;
+    state.paused = false;
+    state.initSent = false;
+    state.ready = false;
+    addLog("sys", "..", "重新开始：重建 iframe（srcdoc 重载）");
+    reloadFrame();
+    refreshMeta();
+  } else if (act === "clear-log") {
+    logEl.innerHTML = "";
+    logCount = 0;
+    logCountEl.textContent = "0 条";
+  }
+});
+
+function reloadFrame() {
+  if (timer) { window.clearInterval(timer); timer = null; }
+  if (fallbackTimer) { window.clearTimeout(fallbackTimer); fallbackTimer = null; }
+  state.initSent = false;
+  state.ready = false;
+  frameStatus.textContent = "等待 iframe 就绪…";
+  frameStatus.className = "warn";
+  frame.srcdoc = WEAVE_HTML;
+}
+
+/* ======================== 启动 ======================== */
+addLog("sys", "..", "preview harness 启动 · runtime v" + VERSION + " · build " + BUILT_AT);
+addLog("sys", "..", "WEAVE_HTML " + WEAVE_HTML.length + " 字符 · 演示数据 agents=" + ((BASE_DATA.agents || []).length));
+refreshMeta();
+reloadFrame();
+</script>
+</body>
+</html>

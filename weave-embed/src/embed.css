@@ -1,0 +1,807 @@
+/* ==========================================================================
+ * weave-embed/src/embed.css
+ * 嵌入运行时专用覆盖层（build.mjs 内联到 dist/weave.html 的 v2 样式之后）。
+ * 只在 iframe 运行时内生效：不修改 v2/ 原型。
+ * ========================================================================== */
+
+/* --- 启动占位：首次 weave:init 之前只显示中性占位 ----------------------- */
+body.weave-booting #app,
+body.weave-booting #helpDialog,
+body.weave-booting #tipToast,
+body.weave-booting #blockerPop {
+  visibility: hidden !important;
+}
+body.weave-booting .weave-placeholder { display: flex; }
+
+.weave-placeholder {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  background: var(--paper, #f1ead9);
+  color: var(--ink-3, #6b6150);
+  font-family: var(--font-mono, monospace);
+  letter-spacing: 0.12em;
+  user-select: none;
+}
+.weave-placeholder .wp-mark {
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--rule-strong, rgba(28, 25, 20, 0.3));
+  transform: rotate(45deg);
+  position: relative;
+}
+.weave-placeholder .wp-mark::after {
+  content: "";
+  position: absolute;
+  inset: 10px;
+  border: 1px solid var(--accent, #b23a26);
+  transform: rotate(45deg);
+}
+.weave-placeholder .wp-title {
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 20px;
+  letter-spacing: 0.18em;
+  color: var(--ink, #1c1914);
+}
+.weave-placeholder .wp-sub { font-size: 11px; }
+@media (prefers-reduced-motion: no-preference) {
+  .weave-placeholder .wp-mark::after { animation: weaveWpPulse 2.4s ease-in-out infinite; }
+  @keyframes weaveWpPulse {
+    0%, 100% { opacity: 0.35; transform: rotate(45deg) scale(0.92); }
+    50% { opacity: 1; transform: rotate(45deg) scale(1.06); }
+  }
+}
+
+/* --- 嵌入模式：隐藏原型自己的主题 / 直播开关与演示标识 ------------------ */
+body.weave-embed .theme-switch,
+body.weave-embed .mode-switch,
+body.weave-embed .live-jump,
+body.weave-embed .stamp--demo,
+body.weave-embed .footer-left {
+  display: none !important;
+}
+/* 主题由父视图控制；开关即便被脚本聚焦也不再响应 */
+body.weave-theme-managed .theme-switch {
+  pointer-events: none !important;
+}
+
+/* --- 直播跟随状态条（由 live-adapter 创建） ----------------------------- */
+.weave-livebar {
+  position: fixed;
+  right: 12px;
+  bottom: 9px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+.weave-livebar[hidden] { display: none !important; }
+.weave-livebadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  border: 1px solid var(--rule-strong, rgba(28, 25, 20, 0.3));
+  background: var(--paper-light, #f7f2e7);
+  color: var(--ink-3, #6b6150);
+}
+.weave-livedot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent, #b23a26);
+}
+.weave-livebar.is-behind .weave-livebadge { color: var(--accent, #b23a26); border-color: var(--accent, #b23a26); }
+.weave-livebar:not(.is-behind) .weave-livedot { animation: weaveLivePulse 1.8s var(--ease, ease) infinite; }
+@keyframes weaveLivePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.72); }
+}
+.weave-livejump {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--accent, #b23a26);
+  background: var(--paper-light, #f7f2e7);
+  color: var(--accent, #b23a26);
+  font-family: inherit;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.weave-livejump:hover { background: var(--accent, #b23a26); color: var(--paper-light, #f7f2e7); }
+.weave-livejump[hidden] { display: none !important; }
+
+/* --- 已释放态 ------------------------------------------------------------ */
+body.weave-disposed #app { visibility: hidden !important; }
+
+/* --- 泳道标签：长名称单行省略，避免换行压到相邻泳道 ------------------- */
+body.weave-embed .lane-label { min-width: 0; }
+body.weave-embed .lane-label > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- 占位页：读取本地历史数据按钮 -------------------------------------- */
+.weave-placeholder .wp-history {
+  margin-top: 12px;
+  padding: 7px 16px;
+  border: 1px solid var(--accent, #b23a26);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--accent, #b23a26);
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+.weave-placeholder .wp-history:hover:not(:disabled) {
+  background: var(--accent, #b23a26);
+  color: var(--paper, #f1ead9);
+}
+.weave-placeholder .wp-history:disabled { opacity: 0.45; cursor: default; }
+.weave-placeholder .wp-history-status {
+  max-width: 320px;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-align: center;
+  color: var(--ink-3, #6b6150);
+}
+.weave-placeholder .wp-history-status[hidden] { display: none; }
+
+
+/* --- 嵌入模式：禁用原型左右栏拖拽（保留 10px 网格轨道，避免布局错位） --- */
+body.weave-embed .splitter { pointer-events: none !important; cursor: default !important; }
+body.weave-embed .splitter::before { display: none !important; }
+body.weave-embed .splitter:hover::after { width: 1px !important; background: var(--rule) !important; }
+
+
+/* --- 选中朱环定位：is-tight 规则原本只适配 5–7 位智能体，会覆盖高密度档 |
+       .agents-many .stage.is-tight .node.is-selected::after { top: 29px; }
+   8+ 位（crowded/swarm/hive）按钮更小，需把环重新对中，否则选中环下移错位。 */
+body.weave-embed .agents-many .stage.is-tight .node.is-selected::after { top: 28px; width: 70px; height: 70px; }
+body.weave-embed .agents-crowded .stage.is-tight .node.is-selected::after { top: 24px; width: 60px; height: 60px; }
+body.weave-embed .agents-swarm .stage.is-tight .node.is-selected::after { top: 19px; width: 46px; height: 46px; }
+body.weave-embed .agents-hive .stage.is-tight .node.is-selected::after { top: 16px; width: 40px; height: 40px; }
+
+
+/* --- 高密度节点：徽标随按钮缩小，避免盖住印章；名字最多两行 ------------------ */
+body.weave-embed .agents-crowded .stage .node-badge { width: 13px; height: 13px; right: -3px; top: -3px; }
+body.weave-embed .agents-swarm .stage .node-badge { width: 11px; height: 11px; right: -3px; top: -3px; }
+body.weave-embed .agents-hive .stage .node-badge { width: 10px; height: 10px; right: -2px; top: -2px; }
+body.weave-embed .agents-crowded .stage .node-badge .icon,
+body.weave-embed .agents-swarm .stage .node-badge .icon,
+body.weave-embed .agents-hive .stage .node-badge .icon { width: 6px; height: 6px; }
+body.weave-embed .agents-crowded .stage .node-name,
+body.weave-embed .agents-swarm .stage .node-name,
+body.weave-embed .agents-hive .stage .node-name {
+  width: 100%;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+
+/* --- 矮视口（DSH 停靠/分栏，如 932x353）：一屏内完成主图 + 折叠织带 ---------- */
+@media (max-height: 560px) {
+  body.weave-embed .app { height: 100dvh; min-height: 0; }
+  body.weave-embed .headline { display: none; }
+  body.weave-embed .workspace { flex: 1; min-height: 0; }
+  body.weave-embed .center { flex: 1; min-height: 0; gap: 8px; padding: 8px 0 0; }
+  body.weave-embed .plate-graph { flex: 1; min-height: 0; }
+  body.weave-embed .plate-weave { margin-top: 0; }
+  body.weave-embed .rail-left,
+  body.weave-embed .rail-right { display: none; }
+  body.weave-embed .footer,
+  body.weave-embed .plate-foot { display: none; }
+}
+
+/* --- 嵌入态去掉与禁用能力冲突的提示/页脚 -------------------------------- */
+body.weave-embed .tip-toast,
+body.weave-embed .footer { display: none !important; }
+
+/* --- 选中朱环：按按钮尺寸留稳定间距，避免和进度环/光晕三环相撞 ----------- */
+body.weave-embed .agents-many .stage .node.is-selected::after { top: 28px; width: 74px; height: 74px; }
+body.weave-embed .agents-crowded .stage .node.is-selected::after { top: 24px; width: 66px; height: 66px; }
+body.weave-embed .agents-swarm .stage .node.is-selected::after { top: 19px; width: 56px; height: 56px; }
+body.weave-embed .agents-hive .stage .node.is-selected::after { top: 16px; width: 50px; height: 50px; }
+body.weave-embed .agents-many .stage.is-tight .node.is-selected::after { top: 28px; width: 74px; height: 74px; }
+body.weave-embed .agents-crowded .stage.is-tight .node.is-selected::after { top: 24px; width: 66px; height: 66px; }
+body.weave-embed .agents-swarm .stage.is-tight .node.is-selected::after { top: 19px; width: 56px; height: 56px; }
+body.weave-embed .agents-hive .stage.is-tight .node.is-selected::after { top: 16px; width: 50px; height: 50px; }
+
+/* --- 节点名字不向邻座渗出 ------------------------------------------------- */
+body.weave-embed .stage .node-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+
+/* --- 树状图：闲置子代理默认收起，+N 展开一层，− 收起 ---------------------- */
+body.weave-embed .node.is-tree-hidden { display: none !important; }
+body.weave-embed .node-toggle {
+  position: absolute;
+  z-index: 4;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 8px;
+  background: var(--paper-light);
+  color: var(--ink-2);
+  font: 9px/13px var(--font-mono);
+  text-align: center;
+  cursor: pointer;
+  pointer-events: auto;
+  transform: translateY(-50%);
+}
+body.weave-embed .node-toggle:hover { color: var(--accent); border-color: var(--accent); }
+body.weave-embed .node-toggle[hidden] { display: none !important; }
+body.weave-embed .node-toggle { top: 34px; left: calc(50% + 44px); }
+body.weave-embed .agents-many .node-toggle { top: 28px; left: calc(50% + 36px); }
+body.weave-embed .agents-crowded .node-toggle { top: 24px; left: calc(50% + 32px); }
+body.weave-embed .agents-swarm .node-toggle { top: 19px; left: calc(50% + 27px); }
+body.weave-embed .agents-hive .node-toggle { top: 16px; left: calc(50% + 24px); }
+
+/* ==========================================================================
+   DSH UI refresh — clearer hierarchy, calmer chrome, accessible compact mode
+   ========================================================================== */
+
+body.weave-embed {
+  --paper: #f4f2ec;
+  --paper-2: #edebe4;
+  --paper-3: #e3e0d7;
+  --paper-light: #fbfaf6;
+  --ink: #242520;
+  --ink-2: #4c4e47;
+  --ink-3: #6b6c63;
+  --rule: rgba(36, 37, 32, 0.14);
+  --rule-soft: rgba(36, 37, 32, 0.08);
+  --rule-strong: rgba(36, 37, 32, 0.28);
+  --accent: #ad412d;
+  --accent-deep: #893221;
+  --accent-wash: rgba(173, 65, 45, 0.09);
+  background: var(--paper);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow: hidden;
+}
+[data-theme="dark"] body.weave-embed {
+  --paper: #171815;
+  --paper-2: #1d1f1b;
+  --paper-3: #262822;
+  --paper-light: #20221e;
+  --ink: #e9e7de;
+  --ink-2: #c4c4b9;
+  --ink-3: #9a9c90;
+  --rule: rgba(233, 231, 222, 0.14);
+  --rule-soft: rgba(233, 231, 222, 0.08);
+  --rule-strong: rgba(233, 231, 222, 0.28);
+  --accent: #e28268;
+  --accent-deep: #f0a08a;
+  --accent-wash: rgba(226, 130, 104, 0.12);
+  background: var(--paper);
+}
+body.weave-embed::before { opacity: 0.16; }
+[data-theme="dark"] body.weave-embed::before { opacity: 0.1; }
+body.weave-embed .app {
+  height: 100dvh;
+  min-height: 0;
+  max-width: none;
+  padding: 0 20px;
+}
+body.weave-embed button { -webkit-tap-highlight-color: transparent; }
+body.weave-embed .reveal { animation: none; }
+body.weave-embed button:disabled { cursor: not-allowed; opacity: 0.48; }
+body.weave-embed :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Compact, legible transport */
+body.weave-embed .masthead {
+  min-height: 58px;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule-strong);
+}
+body.weave-embed .brand { gap: 9px; }
+body.weave-embed .brand-mark { width: 27px; height: 27px; }
+body.weave-embed .brand-name { font-size: 23px; }
+body.weave-embed .brand-sub { margin-top: 4px; font-size: 8.5px; letter-spacing: 0.1em; }
+body.weave-embed .mast-run { gap: 8px; }
+body.weave-embed .docket { padding: 0; border: 0; background: transparent; }
+body.weave-embed .docket-label { display: none; }
+body.weave-embed .docket-id { font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-3); }
+body.weave-embed .stamp {
+  min-height: 26px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+}
+body.weave-embed .run-short { max-width: 220px; font-size: 10.5px; }
+body.weave-embed .transport { gap: 6px; }
+body.weave-embed .icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  transition: color 0.16s, border-color 0.16s, background-color 0.16s, transform 0.16s;
+}
+body.weave-embed .icon-btn:active { transform: scale(0.94); }
+body.weave-embed .play-btn {
+  width: 36px;
+  height: 36px;
+  box-shadow: none;
+  transition: background-color 0.16s, transform 0.16s;
+}
+body.weave-embed .play-btn:hover { transform: scale(1.04); background: var(--accent-deep); }
+body.weave-embed .play-btn:active { transform: scale(0.96); }
+body.weave-embed .speed {
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+body.weave-embed .speed-btn {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 0;
+  font-size: 10.5px;
+}
+body.weave-embed .speed-btn + .speed-btn { border-left: 1px solid var(--rule); }
+body.weave-embed .speed-btn:hover { background: var(--paper-2); color: var(--ink); }
+body.weave-embed .speed-btn[aria-pressed="true"] { border: 0; background: var(--ink); color: var(--paper-light); }
+body.weave-embed .clock { min-width: 96px; justify-content: flex-end; }
+body.weave-embed .clock-now { font-size: 20px; }
+body.weave-embed .clock-total { font-size: 10px; }
+
+/* Objective reads as a title, not a decorative poster */
+body.weave-embed .headline { padding: 11px 0 12px; }
+body.weave-embed .headline-rule { font-size: 9.5px; letter-spacing: 0.1em; }
+body.weave-embed #goalTitle {
+  margin: 5px 0 6px;
+  font-size: clamp(21px, 2vw, 28px);
+  line-height: 1.3;
+}
+body.weave-embed .headline-meta { gap: 4px 8px; font-size: 10.5px; }
+body.weave-embed .headline-elapsed,
+body.weave-embed .headline-token { font-size: 10.5px; }
+
+/* More usable workbench proportions */
+body.weave-embed .workspace {
+  --left-w: 238px;
+  --right-w: 304px;
+  grid-template-columns: var(--left-w) 1px minmax(0, 1fr) 1px var(--right-w);
+}
+body.weave-embed .rail-left { padding: 14px 16px 12px 0; }
+body.weave-embed .center { gap: 12px; padding: 14px 16px 12px; }
+body.weave-embed .rail-right { padding: 14px 0 12px 16px; }
+body.weave-embed .splitter { width: 1px; }
+body.weave-embed .sect-head {
+  min-height: 31px;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom-color: var(--rule-strong);
+}
+body.weave-embed .sect-no,
+body.weave-embed .sect-en,
+body.weave-embed .plate-no,
+body.weave-embed .plate-title > span { display: none; }
+body.weave-embed .sect-head h2 { font-size: 14.5px; letter-spacing: 0.03em; }
+body.weave-embed .sect-meta { font-size: 10.5px; }
+body.weave-embed .ledger { margin-bottom: 14px; }
+body.weave-embed .ledger-progress { gap: 8px; padding: 2px 0 9px; }
+body.weave-embed .pct-num { font-size: 46px; }
+body.weave-embed .pct-cap { margin-top: 6px; font-size: 9.5px; letter-spacing: 0.1em; }
+body.weave-embed .goal-ring { width: 58px; height: 58px; }
+body.weave-embed .ledger-list { gap: 0 14px; }
+body.weave-embed .ledger-row { padding: 6px 0; }
+body.weave-embed .ledger-row dt { font-size: 11px; }
+body.weave-embed .ledger-row dd { font-size: 18px; }
+body.weave-embed .ledger-row dd i { font-size: 9.5px; }
+body.weave-embed .task-item {
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  gap: 7px;
+  min-height: 43px;
+  padding: 7px 5px;
+  border-bottom-color: var(--rule-soft);
+  border-radius: 4px;
+}
+body.weave-embed .task-item::before { font-size: 10.5px; font-style: normal; }
+body.weave-embed .task-title { font-size: 12.5px; line-height: 1.4; }
+body.weave-embed .task-sub { font-size: 9.5px; }
+body.weave-embed .task-tail { font-size: 10px; }
+body.weave-embed .task-item.is-selected {
+  background: var(--accent-wash);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+body.weave-embed .task-item.is-selected .task-title { text-decoration: none; color: var(--accent-deep); }
+
+/* Graph and timeline controls */
+body.weave-embed .plate-head { min-height: 34px; align-items: center; padding-bottom: 5px; border-bottom-color: var(--rule-strong); }
+body.weave-embed .plate-title h2 { font-size: 14.5px; }
+body.weave-embed .plate-actions { gap: 6px; }
+body.weave-embed .chip-btn,
+body.weave-embed .weave-toggle {
+  min-height: 29px;
+  padding: 4px 9px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+}
+body.weave-embed .graph-zoom { border-radius: 5px; }
+body.weave-embed .zoom-btn,
+body.weave-embed .zoom-pct { min-height: 28px; font-size: 10.5px; }
+body.weave-embed .lane-readout { font-size: 17px; }
+body.weave-embed .stage { border-color: var(--rule); }
+body.weave-embed .stage::after { right: 18px; font-size: 128px; opacity: 0.7; }
+body.weave-embed .stage-now {
+  height: 48px;
+  gap: 10px;
+  padding: 0 14px;
+  background: var(--paper-2);
+  box-shadow: 0 -8px 18px -18px var(--ink);
+}
+body.weave-embed .now-label {
+  padding: 2px 6px;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+}
+body.weave-embed .now-time { font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); }
+body.weave-embed .now-text { font-size: 12px; }
+body.weave-embed .node-name { font-size: 14px; }
+body.weave-embed .node-role { font-size: 8.5px; }
+body.weave-embed .node-activity { font-size: 11px; }
+body.weave-embed .node-btn { transition: background-color 0.18s, box-shadow 0.18s, transform 0.18s; }
+body.weave-embed .node-btn:hover { background: var(--paper-2); transform: translateY(-2px); }
+body.weave-embed .node-btn:active { transform: translateY(0) scale(0.97); }
+body.weave-embed .edge { stroke: rgba(36, 37, 32, 0.27); }
+[data-theme="dark"] body.weave-embed .edge { stroke: rgba(233, 231, 222, 0.3); }
+
+/* Inspector and feed use readable type and calmer selection states */
+body.weave-embed .dossier { max-height: 60%; padding-bottom: 14px; }
+body.weave-embed .dossier-token { margin-top: 0; padding: 7px 0 9px; }
+body.weave-embed .dt-label,
+body.weave-embed .dt-share { font-size: 9.5px; }
+body.weave-embed .dt-value { font-size: 18px; }
+body.weave-embed .inspector { padding-top: 10px; }
+body.weave-embed .insp-name { font-size: 16px; }
+body.weave-embed .insp-sub { font-size: 9.5px; }
+body.weave-embed .insp-status { padding: 3px 7px; border-radius: 999px; font-size: 9.5px; }
+body.weave-embed .insp-stats { gap: 12px; margin-top: 10px; padding-top: 8px; }
+body.weave-embed .insp-stat b { font-size: 19px; }
+body.weave-embed .insp-stat span { font-size: 9.5px; }
+body.weave-embed .insp-label { font-size: 9.5px; letter-spacing: 0.08em; }
+body.weave-embed .work-card { padding: 9px 10px; border-style: solid; border-color: var(--rule); border-radius: 6px; }
+body.weave-embed .work-title { font-size: 12.5px; overflow-wrap: anywhere; word-break: break-word; }
+body.weave-embed .work-meta { font-size: 9.5px; }
+body.weave-embed .wait-card { font-size: 11.5px; overflow-wrap: anywhere; word-break: break-word; }
+body.weave-embed .insp-event { font-size: 11px; overflow-wrap: anywhere; word-break: break-word; }
+body.weave-embed .artifact { font-size: 11px; overflow-wrap: anywhere; word-break: break-word; }
+body.weave-embed .switch { min-height: 28px; font-size: 9.5px; }
+body.weave-embed .feed-filters {
+  flex-wrap: nowrap;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 7px 0;
+  scrollbar-width: none;
+}
+body.weave-embed .feed-filters::-webkit-scrollbar { display: none; }
+body.weave-embed .filter-chip {
+  flex: none;
+  min-height: 27px;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  font-size: 10px;
+  letter-spacing: 0.02em;
+}
+body.weave-embed .filter-chip:hover { background: var(--paper-2); }
+body.weave-embed .filter-chip[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-wash);
+  color: var(--accent-deep);
+}
+body.weave-embed .feed-scroll { padding: 4px 0 12px; -webkit-mask-image: none; mask-image: none; }
+body.weave-embed .feed-item {
+  grid-template-columns: 38px 13px minmax(0, 1fr);
+  gap: 6px;
+  padding: 8px 5px;
+  border-bottom-color: var(--rule-soft);
+  border-radius: 4px;
+}
+body.weave-embed .feed-time { padding-top: 2px; font-family: var(--font-mono); font-size: 9.5px; font-style: normal; }
+body.weave-embed .feed-text { font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; word-break: break-word; }
+body.weave-embed .feed-text b { font-size: 12px; }
+body.weave-embed .feed-tag { font-size: 9px; }
+body.weave-embed .feed-jump { right: 4px; bottom: 10px; height: 29px; border-radius: 4px; font-size: 10px; }
+body.weave-embed .weave-compact { padding: 9px 0 3px; }
+body.weave-embed .wc-top { gap: 10px; margin-bottom: 9px; }
+body.weave-embed .wc-caption,
+body.weave-embed .wc-token,
+body.weave-embed .wc-stat { font-size: 10px; }
+body.weave-embed .wc-time { font-size: 18px; }
+body.weave-embed .wc-track { height: 14px; border-radius: 3px; }
+
+/* Live state belongs in the header instead of covering content */
+body.weave-embed .weave-livebar {
+  position: static;
+  flex: none;
+  gap: 5px;
+  margin-left: 2px;
+  font-size: 10px;
+}
+body.weave-embed .weave-livebadge { padding: 4px 8px; border-radius: 999px; white-space: nowrap; }
+body.weave-embed .weave-livejump { height: 27px; border-radius: 4px; font-size: 10px; }
+body.weave-embed .weave-placeholder { z-index: 100; letter-spacing: 0.04em; }
+body.weave-embed .weave-placeholder .wp-title { font-size: 25px; }
+body.weave-embed .weave-placeholder .wp-sub { font-size: 12px; }
+body.weave-embed .weave-placeholder .wp-history { min-height: 36px; border-radius: 5px; font-size: 11px; }
+
+/* Panel navigation and drawers for constrained DSH windows */
+body.weave-embed .weave-panelnav {
+  position: relative;
+  z-index: 95;
+  display: none;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper-2);
+}
+body.weave-embed .weave-panelnav button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 27px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+body.weave-embed .weave-panelnav button:hover { background: var(--paper-light); color: var(--ink); }
+body.weave-embed .weave-panelnav button[aria-pressed="true"] { background: var(--paper-light); color: var(--accent); box-shadow: 0 0 0 1px var(--rule); }
+body.weave-embed .weave-panelnav .icon { width: 13px; height: 13px; }
+body.weave-embed .weave-panel-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: none;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: rgba(20, 21, 18, 0.32);
+  cursor: default;
+}
+body.weave-embed .weave-panel-backdrop[hidden] { display: none !important; }
+
+@media (max-width: 1180px) {
+  body.weave-embed { overflow: hidden; }
+  body.weave-embed .app { height: 100dvh; min-height: 0; padding: 0 16px; }
+  body.weave-embed .masthead { flex-wrap: nowrap; }
+  body.weave-embed .mast-run { order: initial; flex: 0 1 auto; }
+  /* 1101-1180px: the source edition stacks below 1180px and hides the
+     splitters; the embedded workbench keeps three columns in this band, so
+     undo that stacking here (the <=1100px rules restore two columns). */
+  body.weave-embed .workspace { display: grid; gap: 0; }
+  body.weave-embed .splitter { display: block; }
+  body.weave-embed .center { order: initial; padding: 12px; }
+  body.weave-embed .rail-left,
+  body.weave-embed .rail-right { display: flex; order: initial; border: 0; }
+  body.weave-embed .index { min-height: 0; }
+  body.weave-embed .plate-graph { min-height: 0; }
+  body.weave-embed .plate-weave { margin-top: 0; }
+  body.weave-embed .notes { min-height: 0; }
+}
+
+@media (max-width: 1100px) and (min-height: 561px) {
+  body.weave-embed .workspace { grid-template-columns: minmax(0, 1fr) 282px; }
+  body.weave-embed .rail-left,
+  body.weave-embed .splitter-left,
+  body.weave-embed .splitter-right { display: none; }
+  body.weave-embed .rail-right { display: flex; padding: 12px 0 10px 14px; }
+  body.weave-embed .center { padding: 12px 14px 10px 0; }
+  body.weave-embed .dossier { max-height: 58%; }
+}
+
+@media (max-width: 820px) and (min-height: 561px) {
+  body.weave-embed .workspace { grid-template-columns: minmax(0, 1fr); }
+  body.weave-embed .rail-right,
+  body.weave-embed .splitter-right { display: none; }
+  body.weave-embed .center { padding: 12px 0 10px; }
+  body.weave-embed .run-short { display: none; }
+}
+
+@media (min-width: 821px) and (max-width: 1100px) and (min-height: 561px) {
+  body.weave-embed .weave-panelnav button[data-weave-panel="right"] { display: none; }
+}
+
+@media (max-width: 1100px), (max-height: 560px) {
+  body.weave-embed .weave-panelnav { display: flex; }
+  body.weave-embed.weave-show-left .weave-panel-backdrop,
+  body.weave-embed.weave-show-right .weave-panel-backdrop { display: block; }
+  body.weave-embed.weave-show-left .rail-left,
+  body.weave-embed.weave-show-right .rail-right {
+    position: fixed;
+    top: 70px;
+    bottom: 12px;
+    z-index: 90;
+    display: flex;
+    width: min(324px, calc(100vw - 24px));
+    min-height: 0;
+    padding: 16px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    border: 1px solid var(--rule-strong);
+    border-radius: 8px;
+    background: var(--paper);
+    box-shadow: 0 16px 40px rgba(20, 21, 18, 0.2);
+  }
+  body.weave-embed.weave-show-left .rail-left { left: 12px; }
+  body.weave-embed.weave-show-right .rail-right { right: 12px; }
+  body.weave-embed.weave-show-left .rail-left .ledger { flex: none; }
+  body.weave-embed.weave-show-left .rail-left .index { min-height: 180px; }
+  body.weave-embed.weave-show-right .rail-right .dossier { max-height: 60%; }
+  body.weave-embed.weave-show-right .rail-right .notes { min-height: 160px; }
+}
+
+@media (max-height: 560px) {
+  body.weave-embed .masthead { min-height: 50px; padding: 7px 0; }
+  body.weave-embed .headline { display: none; }
+  body.weave-embed .workspace { grid-template-columns: minmax(0, 1fr); }
+  body.weave-embed .center { padding: 8px 0; gap: 8px; overflow: hidden; }
+  body.weave-embed .rail-left,
+  body.weave-embed .rail-right,
+  body.weave-embed .splitter { display: none; }
+  body.weave-embed.weave-show-left .rail-left,
+  body.weave-embed.weave-show-right .rail-right { top: 62px; display: flex; }
+  body.weave-embed.weave-show-left .rail-left .index,
+  body.weave-embed.weave-show-right .rail-right .notes { flex: none; min-height: 0; }
+  body.weave-embed.weave-show-right .rail-right .dossier { max-height: none; }
+  body.weave-embed.weave-show-left .rail-left .task-list,
+  body.weave-embed.weave-show-right .rail-right .inspector,
+  body.weave-embed.weave-show-right .rail-right .feed-scroll { overflow: visible; }
+  body.weave-embed .plate-graph { min-height: 120px; }
+  body.weave-embed .node-layer,
+  body.weave-embed .edge-layer,
+  body.weave-embed .orbits { transform: none; }
+  body.weave-embed .stage .node { width: 108px; }
+  body.weave-embed .stage .node-btn { width: 40px; height: 40px; }
+  body.weave-embed .stage .node-btn::before { font-size: 18px; }
+  body.weave-embed .stage .node-role,
+  body.weave-embed .stage .node-activity { display: none; }
+  body.weave-embed .stage .node-name { margin-top: 3px; font-size: 11px; line-height: 1.2; }
+  body.weave-embed .stage .node.is-selected::after { top: 20px; width: 54px; height: 54px; }
+  body.weave-embed .node-toggle { top: 20px; left: calc(50% + 26px); }
+  body.weave-embed .agents-swarm .stage .node { width: 88px; }
+  body.weave-embed .agents-swarm .stage .node-btn { width: 34px; height: 34px; }
+  body.weave-embed .agents-swarm .stage .node-btn::before { font-size: 14px; }
+  body.weave-embed .agents-swarm .stage .node.is-selected::after { top: 17px; width: 48px; height: 48px; }
+  body.weave-embed .agents-swarm .node-toggle { top: 17px; left: calc(50% + 23px); }
+  body.weave-embed .agents-hive .stage .node { width: 80px; }
+  body.weave-embed .agents-hive .stage .node-btn { width: 30px; height: 30px; }
+  body.weave-embed .agents-hive .stage .node-btn::before { font-size: 13px; }
+  body.weave-embed .agents-hive .stage .node.is-selected::after { top: 15px; width: 44px; height: 44px; }
+  body.weave-embed .agents-hive .node-toggle { top: 15px; left: calc(50% + 21px); }
+  body.weave-embed .plate-weave:not(.is-collapsed) { max-height: 134px; }
+  body.weave-embed .plate-weave:not(.is-collapsed) .weave-body { max-height: 92px; overflow-y: auto; }
+  body.weave-embed .stage-now { height: 40px; }
+  body.weave-embed .plate-foot { display: none; }
+  body.weave-embed .weave-livebadge { padding: 3px 7px; }
+}
+
+/* DSH supplies luminous dark-UI agent colours. Derive an ink companion for
+   paper mode so seals, labels and progress remain distinguishable and legible. */
+[data-theme="light"] body.weave-embed .node,
+[data-theme="light"] body.weave-embed .lane-label,
+[data-theme="light"] body.weave-embed .seg,
+[data-theme="light"] body.weave-embed .inspector {
+  --c-ink: color-mix(in srgb, var(--c) 32%, #26343a);
+}
+[data-theme="light"] body.weave-embed .node-btn {
+  border-color: var(--c-ink);
+  color: var(--c-ink);
+  box-shadow: inset 0 0 0 3px var(--paper-light), inset 0 0 0 4px color-mix(in srgb, var(--c-ink) 50%, transparent);
+}
+[data-theme="light"] body.weave-embed .node-btn::before { color: var(--c-ink); }
+[data-theme="light"] body.weave-embed .node-ring .ring-value { stroke: var(--c-ink); }
+[data-theme="light"] body.weave-embed .node.is-selected .node-btn,
+[data-theme="light"] body.weave-embed .node.is-edge-hover .node-btn {
+  box-shadow: 0 0 0 2px var(--paper-light), 0 0 0 3px var(--accent), inset 0 0 0 3px var(--paper-light), inset 0 0 0 4px color-mix(in srgb, var(--c-ink) 50%, transparent);
+}
+[data-theme="light"] body.weave-embed .lane-dot { background: var(--c-ink); }
+[data-theme="light"] body.weave-embed .seg {
+  border-left-color: var(--c-ink);
+  background: color-mix(in srgb, var(--c-ink) 12%, transparent);
+}
+[data-theme="light"] body.weave-embed .seg-fill { background: color-mix(in srgb, var(--c-ink) 24%, transparent); }
+[data-theme="light"] body.weave-embed .seg.is-running { border-left-color: var(--accent); }
+[data-theme="light"] body.weave-embed .seg.is-selected {
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--c-ink) 30%, transparent);
+}
+[data-theme="light"] body.weave-embed .seg.is-edge-hover { background: color-mix(in srgb, var(--c-ink) 44%, transparent); }
+[data-theme="light"] body.weave-embed .insp-avatar {
+  border-color: var(--c-ink);
+  color: var(--c-ink);
+  box-shadow: inset 0 0 0 3px var(--paper-light), inset 0 0 0 4px color-mix(in srgb, var(--c-ink) 50%, transparent);
+}
+[data-theme="light"] body.weave-embed .insp-avatar::before { color: var(--c-ink); }
+[data-theme="light"] body.weave-embed .work-title .dot,
+[data-theme="light"] body.weave-embed .progress-fill { background: var(--c-ink); }
+[data-theme="light"] body.weave-embed .task-owner { color: color-mix(in srgb, var(--agent-color) 32%, #26343a); }
+[data-theme="light"] body.weave-embed .feed-text b.actor-name,
+[data-theme="light"] body.weave-embed .now-text b.actor-name { color: color-mix(in srgb, var(--actor) 32%, #26343a) !important; }
+
+@media (max-width: 700px) {
+  body.weave-embed .app { padding: 0 12px; }
+  body.weave-embed .masthead { gap: 8px; }
+  body.weave-embed .brand-sub,
+  body.weave-embed .docket,
+  body.weave-embed .run-short { display: none; }
+  body.weave-embed .brand-name { font-size: 20px; }
+  body.weave-embed .brand-mark { width: 24px; height: 24px; }
+  body.weave-embed .transport { gap: 4px; }
+  body.weave-embed .speed { display: none; }
+  body.weave-embed .weave-livebadge-text { display: none; }
+  body.weave-embed .weave-livebadge { padding: 5px; }
+  body.weave-embed .weave-panelnav button { padding: 3px 6px; }
+  body.weave-embed #goalTitle { font-size: 20px; }
+  body.weave-embed .headline-elapsed { margin-left: 0; }
+  body.weave-embed .headline-token { margin-left: auto; }
+  body.weave-embed .center { padding-left: 0; padding-right: 0; }
+  body.weave-embed .stage { min-height: 0; }
+  body.weave-embed .plate-head { flex-wrap: nowrap; }
+  body.weave-embed .plate-actions { margin-left: auto; }
+  body.weave-embed .stage-now { padding: 0 10px; gap: 7px; }
+  body.weave-embed .now-time { display: none; }
+}
+
+@media (max-width: 470px) {
+  body.weave-embed .brand-text { display: none; }
+  body.weave-embed .mast-run .docket,
+  body.weave-embed .mast-run .stamp,
+  body.weave-embed .mast-run .run-short { display: none; }
+  body.weave-embed .weave-livebar.is-behind .weave-livebadge { display: none; }
+  body.weave-embed .clock { min-width: 0; }
+  body.weave-embed .weave-panelnav button { font-size: 10px; }
+  body.weave-embed .weave-panelnav .icon { display: none; }
+  body.weave-embed .chip-btn span,
+  body.weave-embed .weave-toggle span { display: none; }
+  body.weave-embed .headline-token { margin-left: 0; }
+}
+
+@media (pointer: coarse) {
+  body.weave-embed .weave-panelnav button,
+  body.weave-embed .filter-chip,
+  body.weave-embed .icon-btn,
+  body.weave-embed .speed-btn,
+  body.weave-embed .chip-btn,
+  body.weave-embed .weave-toggle { min-height: 40px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.weave-embed .node-btn:hover,
+  body.weave-embed .play-btn:hover { transform: none; }
+}
+

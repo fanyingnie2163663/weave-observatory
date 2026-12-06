@@ -152,11 +152,17 @@
     return children;
   }
 
+  /* 小团队（≤8）和没有谱系的数据总是全部显示；只有大团队才收起闲置分支。 */
   function treeVisible() {
     var lead = LEAD || agents[0];
     var visible = {};
     var keep = {};
     if (!lead) return visible;
+    var hasLineage = agents.some(function (a) { return a.id !== lead.id && a.parent && agentById[a.parent]; });
+    if (!hasLineage || agents.length <= 8) {
+      agents.forEach(function (a) { visible[a.id] = true; });
+      return visible;
+    }
     var children = treeChildren();
     agents.forEach(function (a) {
       if (a.running !== true || a.id === lead.id) return;
@@ -195,7 +201,8 @@
       var kids = children[a.id] || [];
       var hidden = kids.filter(function (child) { return visible[child.id] !== true });
       var hasIdle = kids.some(function (child) { return child.running !== true });
-      if (!show || (!hasIdle && !(state.expanded && state.expanded[a.id] === true))) {
+      var expanded = state.expanded && state.expanded[a.id] === true;
+      if (!show || (!hasIdle && !expanded) || (hidden.length === 0 && !expanded)) {
         toggle.hidden = true;
         return;
       }
@@ -218,99 +225,174 @@
     refreshTreeVisibility();
   }
 
-  /* 自适应节点位置：1 位编排者 + 最多 4 位成员沿用菱形，更多成员排成环形 */
-  /* 有谱系数据时按 DSH 会话树排布；无谱系的演示数据沿用菱形/环形。 */
-  function treePositions(compact, stageWidth, lead) {
-    var positions = {};
-    var visible = treeVisible();
-    var treeAgents = agents.filter(function (a) { return visible[a.id] === true; });
-    var children = {};
-    treeAgents.forEach(function (a) {
-      var parent = a.id !== lead.id && a.parent && agentById[a.parent] ? a.parent : null;
-      if (parent === null) return;
-      (children[parent] = children[parent] || []).push(a);
-    });
-    var levels = [[lead]];
-    var seen = {};
-    seen[lead.id] = true;
-    while (true) {
-      var prev = levels[levels.length - 1];
-      var next = [];
-      prev.forEach(function (node) {
-        (children[node.id] || []).forEach(function (child) {
-          if (seen[child.id]) return;
-          seen[child.id] = true;
-          next.push(child);
-        });
-      });
-      if (!next.length) break;
-      levels.push(next);
+  /* ------------------------------------------------------------------ orbital layout */
+  /* 行星轨道布局：父代理居中为恒星，子代理按谱系层级一环环向外环绕；
+     无谱系数据时成员环绕主代理排布在第一轨；极矮视口（<170px）退回单行横排。 */
+  /* 读取 node-layer 的平移偏移：v2 旧布局给节点层加了 translateY(12px)，
+     轨道环在 stage-zoom 层，必须把环心换算到同一坐标系才能与节点同心。 */
+  function nodeLayerOffset() {
+    var result = { x: 0, y: 0 };
+    if (!el.nodeLayer) return result;
+    var transform = "";
+    try { transform = window.getComputedStyle(el.nodeLayer).transform || ""; } catch (e) { return result; }
+    if (transform === "" || transform === "none") return result;
+    var match = transform.match(/matrix\(([^)]+)\)/);
+    if (match) {
+      var parts = match[1].split(",").map(function (value) { return parseFloat(value); });
+      if (parts.length >= 6) { result.x = parts[4] || 0; result.y = parts[5] || 0; }
+      return result;
     }
-    var orphans = treeAgents.filter(function (a) { return !seen[a.id]; });
-    if (orphans.length) levels[1] = (levels[1] || []).concat(orphans);
-    var width = stageWidth || 1200;
-    var perRow = Math.max(compact ? 3 : 4, Math.min(12, Math.floor(width / (compact ? 88 : 96))));
-    var rowGap = compact ? 0.3 : 0.235;
-    var baseY = compact ? 0.16 : 0.14;
-    var row = 0;
-    levels.forEach(function (nodes, depth) {
-      if (depth === 0) { positions[lead.id] = { x: 0.5, y: baseY }; return; }
-      var rowCount = Math.max(1, Math.ceil(nodes.length / perRow));
-      var per = Math.ceil(nodes.length / rowCount);
-      for (var i = 0; i < nodes.length; i += per) {
-        var part = nodes.slice(i, i + per);
-        var y = Math.min(0.86, baseY + (++row) * rowGap);
-        part.forEach(function (node, index) {
-          positions[node.id] = { x: (index + 1) / (part.length + 1), y: y };
-        });
-      }
-    });
-    treeAgents.forEach(function (a) {
-      if (!positions[a.id]) positions[a.id] = { x: 0.5, y: 0.86 };
-    });
-    return positions;
+    var match3d = transform.match(/matrix3d\(([^)]+)\)/);
+    if (match3d) {
+      var p3 = match3d[1].split(",").map(function (value) { return parseFloat(value); });
+      if (p3.length >= 16) { result.x = p3[12] || 0; result.y = p3[13] || 0; }
+    }
+    return result;
   }
 
-  function stagePositions(compact, stageWidth) {
-    var positions = {};
-    if (!agents.length) return positions;
-    var lead = LEAD || agents[0];
-    var hasLineage = agents.some(function (a) { return a.id !== lead.id && a.parent && agentById[a.parent]; });
-    if (hasLineage) return treePositions(compact, stageWidth, lead);
-    var others = agents.filter(function (a) { return a.id !== lead.id; });
-    positions[lead.id] = compact ? { x: 0.5, y: 0.5 } : { x: 0.5, y: 0.44 };
-    var n = others.length;
-    if (!n) return positions;
-    if (n <= 4) {
-      var slots;
-      if (n === 1) {
-        slots = compact ? [{ x: 0.76, y: 0.5 }] : [{ x: 0.77, y: 0.48 }];
-      } else if (n === 2) {
-        slots = compact
-          ? [{ x: 0.24, y: 0.48 }, { x: 0.76, y: 0.48 }]
-          : [{ x: 0.2, y: 0.48 }, { x: 0.8, y: 0.48 }];
-      } else if (n === 3) {
-        slots = compact
-          ? [{ x: 0.25, y: 0.24 }, { x: 0.75, y: 0.24 }, { x: 0.5, y: 0.79 }]
-          : [{ x: 0.23, y: 0.2 }, { x: 0.77, y: 0.2 }, { x: 0.5, y: 0.8 }];
-      } else {
-        slots = compact
-          ? [{ x: 0.23, y: 0.24 }, { x: 0.77, y: 0.24 }, { x: 0.23, y: 0.78 }, { x: 0.77, y: 0.78 }]
-          : [{ x: 0.155, y: 0.21 }, { x: 0.845, y: 0.21 }, { x: 0.155, y: 0.775 }, { x: 0.845, y: 0.775 }];
-      }
-      others.forEach(function (a, i) { positions[a.id] = slots[i] || slots[slots.length - 1]; });
-      return positions;
+  function syncOrbitRings(cx, cy, ringRadii, maxR, leadR) {
+    if (!el.orbits) return;
+    if (!ringRadii) {
+      el.orbits.style.display = "none";
+      return;
     }
-    var rx = compact ? 0.34 : 0.37;
-    var ry = compact ? 0.32 : 0.35;
-    others.forEach(function (a, i) {
-      var angle = -Math.PI / 2 + (i * Math.PI * 2) / n;
-      positions[a.id] = {
-        x: Math.max(0.12, Math.min(0.88, 0.5 + Math.cos(angle) * rx)),
-        y: Math.max(0.12, Math.min(0.88, 0.5 + Math.sin(angle) * ry))
-      };
+    el.orbits.style.display = "";
+    var offset = nodeLayerOffset();
+    el.orbits.style.left = (cx + offset.x).toFixed(1) + "px";
+    el.orbits.style.top = (cy + offset.y).toFixed(1) + "px";
+    var defs = ringRadii.map(function (rad) { return { r: rad, ref: false }; });
+    if (defs.length === 0) {
+      var solo1 = Math.max(leadR + 42, Math.min(maxR * 0.62, leadR + 68));
+      var solo2 = Math.max(solo1 + 36, Math.min(maxR, leadR + 126));
+      defs.push({ r: solo1, ref: true }, { r: solo2, ref: true });
+    } else if (defs.length === 1 && maxR > defs[0].r + 24) {
+      defs.push({ r: Math.min(maxR + 12, defs[0].r * 1.28), ref: true });
+    }
+    while (el.orbits.children.length < defs.length) {
+      el.orbits.appendChild(document.createElement("span"));
+    }
+    for (var i = 0; i < el.orbits.children.length; i++) {
+      var span = el.orbits.children[i];
+      if (i >= defs.length) {
+        span.style.display = "none";
+        continue;
+      }
+      var d = defs[i];
+      var size = (d.r * 2).toFixed(1) + "px";
+      span.style.display = "";
+      span.style.width = size;
+      span.style.height = size;
+      span.className = d.ref ? "orbit-ref" : "orbit-ring";
+    }
+  }
+
+  function buildOrbitalRings(lead, visAgents, maxR, leadR, nodeR) {
+    var hasLineage = agents.some(function (a) { return a.id !== lead.id && a.parent && agentById[a.parent]; });
+    var levels = [[lead]];
+    if (hasLineage) {
+      var children = {};
+      visAgents.forEach(function (a) {
+        var p = a.id !== lead.id && a.parent && agentById[a.parent] ? a.parent : null;
+        if (p === null) return;
+        (children[p] = children[p] || []).push(a);
+      });
+      var seen = {};
+      seen[lead.id] = true;
+      while (true) {
+        var prev = levels[levels.length - 1];
+        var next = [];
+        prev.forEach(function (node) {
+          (children[node.id] || []).forEach(function (child) {
+            if (seen[child.id]) return;
+            seen[child.id] = true;
+            next.push(child);
+          });
+        });
+        if (!next.length) break;
+        levels.push(next);
+      }
+      var orphans = visAgents.filter(function (a) { return !seen[a.id]; });
+      if (orphans.length) levels[1] = (levels[1] || []).concat(orphans);
+    } else {
+      var others = visAgents.filter(function (a) { return a.id !== lead.id; });
+      if (others.length) levels.push(others);
+    }
+
+    var rings = [];
+    var depthCount = Math.max(1, levels.length - 1);
+    var innerBase = Math.min(maxR, leadR + nodeR + 22);
+    for (var d = 1; d < levels.length; d++) {
+      var list = levels[d];
+      var rEst = depthCount === 1
+        ? maxR * 0.76
+        : innerBase + ((maxR - innerBase) * (d - 1)) / (depthCount - 1);
+      var cap = Math.max(5, Math.floor((2 * Math.PI * Math.max(rEst, innerBase)) / (nodeR * 2 + 12)));
+      var splits = Math.max(1, Math.ceil(list.length / cap));
+      var per = Math.ceil(list.length / splits);
+      for (var i = 0; i < list.length; i += per) {
+        rings.push(list.slice(i, i + per));
+      }
+    }
+    return rings;
+  }
+
+  function assignOrbitalCoords(pts, lead, rings, cx, cy, maxR, leadR, nodeR) {
+    var ringRadii = [];
+    var R = rings.length;
+    if (R === 1) {
+      var n0 = rings[0].length;
+      var boxSafe = (leadR + nodeR + 4) * Math.SQRT2;
+      var target = n0 === 4 && maxR >= boxSafe
+        ? Math.max(boxSafe, maxR * 0.8)
+        : Math.max(leadR + nodeR + 14, maxR * 0.78);
+      ringRadii.push(Math.min(maxR, target));
+    } else if (R > 1) {
+      var minR = Math.min(maxR, Math.max(leadR + nodeR + 16, maxR * 0.44));
+      for (var k = 0; k < R; k++) {
+        ringRadii.push(minR + ((maxR - minR) * k) / (R - 1));
+      }
+    }
+    pts[lead.id] = { x: cx, y: cy, r: leadR, angle: 0 };
+    rings.forEach(function (nodes, idx) {
+      var rad = ringRadii[idx];
+      var n = nodes.length;
+      if (!n) return;
+      var ordered = nodes.slice();
+      var startAngle = (n === 4 && rad >= (leadR + nodeR + 2) * Math.SQRT2)
+        ? (-3 * Math.PI) / 4
+        : -Math.PI / 2;
+      if (idx > 0) {
+        ordered.sort(function (a, b) {
+          var pa = pts[a.parent] ? pts[a.parent].angle : 0;
+          var pb = pts[b.parent] ? pts[b.parent].angle : 0;
+          return pa - pb;
+        });
+        var sinSum = 0;
+        var cosSum = 0;
+        var count = 0;
+        ordered.forEach(function (a, i) {
+          var p = pts[a.parent];
+          if (!p) return;
+          var base = (2 * Math.PI * i) / n;
+          var diff = p.angle - base;
+          sinSum += Math.sin(diff);
+          cosSum += Math.cos(diff);
+          count += 1;
+        });
+        if (count > 0) startAngle = Math.atan2(sinSum, cosSum);
+      }
+      ordered.forEach(function (a, i) {
+        var ang = startAngle + (2 * Math.PI * i) / n;
+        var rBtn = (nodeEls[a.id] && nodeEls[a.id].btn.offsetHeight ? nodeEls[a.id].btn.offsetHeight / 2 : nodeR);
+        pts[a.id] = {
+          x: cx + Math.cos(ang) * rad,
+          y: cy + Math.sin(ang) * rad,
+          r: rBtn,
+          angle: ang
+        };
+      });
     });
-    return positions;
+    return ringRadii;
   }
 
   var state = {
@@ -347,6 +429,24 @@
 
   /* ------------------------------------------------------------------ utils */
   function blockerActive(t) { return t >= BLOCKER.from && t < BLOCKER.to; }
+  function blockerAgentId() {
+    if (BLOCKER && BLOCKER.agent && agentById[BLOCKER.agent]) return BLOCKER.agent;
+    return agentById["lens"] ? "lens" : null;
+  }
+  /* 多个负责人同时阻塞时返回告警集合；单值 agent 与 "lens" 演示回退继续兼容。 */
+  function blockerAgentSet() {
+    var set = {};
+    if (BLOCKER && Array.isArray(BLOCKER.agents)) {
+      BLOCKER.agents.forEach(function (id) {
+        if (typeof id === "string" && id !== "" && agentById[id]) set[id] = true;
+      });
+    }
+    if (Object.keys(set).length === 0) {
+      var fallback = blockerAgentId();
+      if (fallback) set[fallback] = true;
+    }
+    return set;
+  }
   function workAt(agent, t) {
     for (var i = 0; i < agent.work.length; i++) {
       var w = agent.work[i];
@@ -361,10 +461,33 @@
     if (t < works[0].s) return "queued";
     return "waiting";
   }
+  /* [EMBED] P1-3：直播末尾（播放头停在最新时刻）按任务真实状态渲染；
+   * 历史回看仍按 [start, end] 插值，但未完成任务即使越过条形终点也不判成 done。 */
+  function isLiveEdge(t) {
+    return !!(DATA.meta && DATA.meta.live === true && typeof END === "number" && t >= END - 0.05);
+  }
+  function taskRealStatus(task) {
+    return task && typeof task.status === "string" && task.status !== "" ? task.status : "";
+  }
   function taskStatus(task, t) {
-    if (t >= task.end) return "done";
-    if (task.id === "T5" && blockerActive(t) && t < task.start) return "blocked";
-    if (task.id === "T4" && blockerActive(t) && t >= task.start) return "alert";
+    var status = taskRealStatus(task);
+    if (isLiveEdge(t) && status !== "") {
+      if (status === "completed") return "done";
+      if (task.ready === false) {
+        return blockerAgentSet()[task.owner] === true ? "alert" : "blocked";
+      }
+      if (status === "in_progress") return "running";
+      return "queued";
+    }
+    if (t >= task.end) {
+      if (status !== "" && status !== "completed") return task.ready === false ? "blocked" : "queued";
+      return "done";
+    }
+    if (status === "") {
+      /* 原型演示数据的固定阻塞脚本；真实任务改由 status / ready 驱动 */
+      if (task.id === "T5" && blockerActive(t) && t < task.start) return "blocked";
+      if (task.id === "T4" && blockerActive(t) && t >= task.start) return "alert";
+    }
     if (t < task.start) return "queued";
     return "running";
   }
@@ -373,7 +496,28 @@
     agent.work.forEach(function (w) { sum += clamp(t - w.s, 0, w.e - w.s); });
     return sum;
   }
+  function taskWeight(task) {
+    var status = taskRealStatus(task);
+    if (status === "") return null;
+    if (status === "completed") return 1;
+    if (status === "in_progress") return 0.5;
+    return 0;
+  }
+  /* 无任务且直播仍在进行：进度不可知，进度环显示「进行中」而不是误导性的 0%。 */
+  function progressIndeterminate(t) {
+    return TASKS.length === 0 && isLiveEdge(t) && !!(DATA.meta && DATA.meta.running === true);
+  }
   function overallProgress(t) {
+    if (TASKS.length === 0) {
+      if (isLiveEdge(t)) return DATA.meta && DATA.meta.running === true ? 0 : 1;
+      return END > 0 ? clamp(t / END, 0, 1) : 0;
+    }
+    var weighted = isLiveEdge(t) && TASKS.every(function (task) { return taskWeight(task) !== null; });
+    if (weighted) {
+      var sum = 0;
+      TASKS.forEach(function (task) { sum += taskWeight(task); });
+      return sum / TASKS.length;
+    }
     var total = 0, done = 0;
     TASKS.forEach(function (task) {
       var dur = task.end - task.start;
@@ -641,44 +785,77 @@
       });
       el.feedFilters.appendChild(b);
     });
+    syncFeedFilterHint();
+  }
+
+  /* P2-4：.feed-filters 是横向滚动容器；内容溢出时右缘渐隐，滚到末尾取消渐隐。 */
+  function syncFeedFilterHint() {
+    var box = el.feedFilters;
+    if (!box) return;
+    var maxScroll = box.scrollWidth - box.clientWidth;
+    var scrollable = maxScroll > 1;
+    box.classList.toggle("is-scrollable", scrollable);
+    box.classList.toggle("is-scroll-end", scrollable && box.scrollLeft >= maxScroll - 2);
   }
 
   /* ------------------------------------------------------------------ layout */
   function layoutStage() {
     stageW = el.stage.clientWidth;
     stageH = el.stage.clientHeight;
-    if (!stageW || !stageH) return;
-    var isShortStage = stageH < 240;
-    var nowH = isShortStage ? 40 : 42;
-    var labelReserve = isShortStage ? 22 : 70;
-    var topPad = isShortStage ? 4 : 10;
-    // 42px 底部「此刻」条 + 约 70px 节点标签空间，避免节点文字压到时间轴；矮视口按实际可用高度缩放并钳位
-    var graphH = isShortStage
-      ? Math.max(24, stageH - nowH - labelReserve - topPad)
-      : Math.max(140, stageH - 42 - 70);
-    var pos = stagePositions(stageW < 560, stageW);
+    if (!stageW || !stageH || !agents.length) return;
+    var lead = LEAD || agents[0];
+    var visible = treeVisible();
+    var visAgents = agents.filter(function (a) { return visible[a.id] === true; });
+    if (!visAgents.length) {
+      syncOrbitRings(stageW / 2, stageH / 2, null, 0, 31);
+      return;
+    }
+
     el.edgeLayer.setAttribute("viewBox", "0 0 " + stageW + " " + stageH);
     var pts = {};
-    agents.forEach(function (a) {
-      var p = pos[a.id];
-      if (!p) return;
-      var x = p.x * stageW;
-      var y = topPad + p.y * graphH;
-      var rec = nodeEls[a.id];
-      var r = (rec.btn.offsetHeight || 62) / 2;
-      if (isShortStage) {
-        var minY = r + 2;
-        var maxY = Math.max(minY, stageH - nowH - r - labelReserve);
-        y = clamp(y, minY, maxY);
-      }
-      pts[a.id] = { x: x, y: y, r: r };
-      rec.root.style.left = x.toFixed(1) + "px";
-      rec.root.style.top = (y - r).toFixed(1) + "px";
-    });
-    if (LEAD && pts[LEAD.id]) {
-      el.orbits.style.left = pts[LEAD.id].x.toFixed(1) + "px";
-      el.orbits.style.top = pts[LEAD.id].y.toFixed(1) + "px";
+    var isDockedShort = stageH < 170;
+    if (isDockedShort) {
+      var nowShort = 40;
+      var centerY = Math.max(22, (stageH - nowShort) / 2);
+      var rowOthers = visAgents.filter(function (a) { return a.id !== lead.id; });
+      var mid = Math.ceil(rowOthers.length / 2);
+      var ordered = rowOthers.slice(0, mid).concat(visible[lead.id] ? [lead] : [], rowOthers.slice(mid));
+      ordered.forEach(function (a, i) {
+        var rec = nodeEls[a.id];
+        var r = (rec.btn.offsetHeight || 40) / 2;
+        var fx = ordered.length === 1 ? 0.5 : (0.1 + (0.8 * i) / (ordered.length - 1));
+        var x = fx * stageW;
+        var y = clamp(centerY, r + 4, Math.max(r + 4, stageH - nowShort - r - 4));
+        pts[a.id] = { x: x, y: y, r: r, angle: 0 };
+        rec.root.style.left = x.toFixed(1) + "px";
+        rec.root.style.top = (y - r).toFixed(1) + "px";
+      });
+      syncOrbitRings(stageW / 2, centerY, null, 0, 20);
+    } else {
+      var nowH = stageH < 240 ? 40 : 48;
+      var cx = stageW / 2;
+      var cy = 10 + Math.max(40, stageH - nowH - 20) / 2;
+      var leadRec = nodeEls[lead.id];
+      var leadR = (leadRec && leadRec.btn.offsetHeight ? leadRec.btn.offsetHeight / 2 : 34);
+      var sampleOther = visAgents.find(function (a) { return a.id !== lead.id; }) || lead;
+      var sampleRec = nodeEls[sampleOther.id];
+      var nodeR = (sampleRec && sampleRec.btn.offsetHeight ? sampleRec.btn.offsetHeight / 2 : leadR);
+      var padX = nodeR + 10;
+      var padY = nodeR + 8;
+      var availR = Math.min(stageW / 2 - padX, (stageH - nowH - 16) / 2 - padY);
+      var maxR = Math.max(leadR + nodeR + 14, availR);
+      var rings = buildOrbitalRings(lead, visAgents, maxR, leadR, nodeR);
+      var ringRadii = assignOrbitalCoords(pts, lead, rings, cx, cy, maxR, leadR, nodeR);
+      visAgents.forEach(function (a) {
+        var p = pts[a.id];
+        var rec = nodeEls[a.id];
+        if (!p || !rec) return;
+        rec.root.style.left = p.x.toFixed(1) + "px";
+        rec.root.style.top = (p.y - p.r).toFixed(1) + "px";
+      });
+      syncOrbitRings(cx, cy, ringRadii, maxR, leadR);
     }
+
     edgeList.forEach(function (edge) {
       var A = pts[edge.def.a];
       var B = pts[edge.def.b];
@@ -691,12 +868,12 @@
       var x2 = B.x - ux * padB, y2 = B.y - uy * padB;
       var mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
       var nx = -uy, ny = ux;
-      var bow = edge.def.peer ? 0.2 : 0.085;
-      var cx = mx + nx * len * bow * 0.5;
-      var cy = my + ny * len * bow * 0.5;
+      var bow = edge.def.peer ? 0.16 : 0.05;
+      var cxMid = mx + nx * len * bow * 0.5;
+      var cyMid = my + ny * len * bow * 0.5;
       edge.path.setAttribute("d",
         "M " + x1.toFixed(1) + " " + y1.toFixed(1) +
-        " Q " + cx.toFixed(1) + " " + cy.toFixed(1) +
+        " Q " + cxMid.toFixed(1) + " " + cyMid.toFixed(1) +
         " " + x2.toFixed(1) + " " + y2.toFixed(1));
       edge.len = edge.path.getTotalLength();
     });
@@ -873,20 +1050,20 @@
   function renderStage() {
     var t = state.t;
     var connected = connectedSet();
-    var alertAgent = blockerActive(t) ? "lens" : null;
+    var alertSet = blockerActive(t) ? blockerAgentSet() : {};
     agents.forEach(function (a) {
       var rec = nodeEls[a.id];
       var st = agentStatus(a, t);
       var cur = workAt(a, t);
       var cls = "node is-" + st;
-      if (alertAgent === a.id) cls += " is-alert";
+      if (alertSet[a.id] === true) cls += " is-alert";
       if (state.selected === a.id) cls += " is-selected";
       if (connected[a.id]) cls += " is-connected";
       if (rec.root.classList.contains("is-tree-hidden")) cls += " is-tree-hidden";
       if (rec.root.className !== cls) rec.root.className = cls;
 
       var badgeId = st === "active" ? "i-activity" : (st === "done" ? "i-check" : "i-clock");
-      if (alertAgent === a.id && st !== "active") badgeId = "i-alert";
+      if (alertSet[a.id] === true && st !== "active") badgeId = "i-alert";
       if (rec.badge.__id !== badgeId) {
         rec.badge.__id = badgeId;
         rec.badge.innerHTML = icon(badgeId);
@@ -949,6 +1126,11 @@
       }
       if (!show) return;
       var edge = edgeByKey[edgeKey(m.from, m.to)];
+      if (edge && edge.path.style.display === "none") {
+        p.g.style.display = "none";
+        p.visible = false;
+        return;
+      }
       if (!edge || !edge.len) return;
       var ratio = (t - m.t) / m.travel;
       var dist = (m.from === edge.def.a ? ratio : 1 - ratio) * edge.len;
@@ -1123,10 +1305,10 @@
     var artifacts = EVENTS.filter(function (ev) { return ev.type === "artifact" && ev.actor === a.id && ev.t <= t + 0.001; });
     var msgs = MESSAGES.filter(function (m) { return m.t <= t + 0.001 && (m.from === a.id || m.to === a.id); });
     var owned = TASKS.filter(function (task) { return task.owner === a.id; });
-    var doneOwned = owned.filter(function (task) { return t >= task.end; }).length;
+    var doneOwned = owned.filter(function (task) { return taskStatus(task, t) === "done"; }).length;
     var statusClass = st === "done" ? "is-done" : (st === "active" ? "is-active" : "");
     var statusLabel = STATUS_TEXT[st];
-    if (blockerActive(t) && a.id === "lens") {
+    if (blockerActive(t) && blockerAgentSet()[a.id] === true) {
       statusClass = "is-alert";
       statusLabel = "发现阻塞";
     }
@@ -1200,17 +1382,27 @@
   function renderMetrics() {
     var t = state.t;
     var progress = overallProgress(t);
-    el.goalRing.style.strokeDashoffset = (188.5 * (1 - progress)).toFixed(1);
-    var pctText = pct(progress);
-    if (el.goalPct.__v !== pctText) {
-      el.goalPct.__v = pctText;
-      el.goalPct.innerHTML = pctText + '<span class="pct-sign">%</span>';
+    if (progressIndeterminate(t)) {
+      el.goalRing.style.strokeDashoffset = "94.3";
+      if (el.goalRing.classList) el.goalRing.classList.add("is-indeterminate");
+      if (el.goalPct.__v !== "进行中") {
+        el.goalPct.__v = "进行中";
+        el.goalPct.textContent = "进行中";
+      }
+    } else {
+      el.goalRing.style.strokeDashoffset = (188.5 * (1 - progress)).toFixed(1);
+      if (el.goalRing.classList) el.goalRing.classList.remove("is-indeterminate");
+      var pctText = pct(progress);
+      if (el.goalPct.__v !== pctText) {
+        el.goalPct.__v = pctText;
+        el.goalPct.innerHTML = pctText + '<span class="pct-sign">%</span>';
+      }
     }
     el.goalElapsed.textContent = fmt(t);
     el.goalEta.textContent = fmt(END);
 
     var activeCount = agents.filter(function (a) { return agentStatus(a, t) === "active"; }).length;
-    var doneCount = TASKS.filter(function (task) { return t >= task.end; }).length;
+    var doneCount = TASKS.filter(function (task) { return taskStatus(task, t) === "done"; }).length;
     var toolCount = EVENTS.filter(function (ev) { return ev.type === "tool" && ev.t <= t + 0.001; }).length;
     var blocked = blockerActive(t) ? 1 : 0;
 
@@ -1359,6 +1551,7 @@
     el.feedScroll.addEventListener("scroll", function () {
       el.feedJump.hidden = isFeedNearBottom() || renderedEvents.length === 0;
     });
+    el.feedFilters.addEventListener("scroll", syncFeedFilterHint);
     el.feedJump.addEventListener("click", scrollFeedToLatest);
 
     el.helpDialog.addEventListener("click", function (e) {
@@ -1374,6 +1567,7 @@
     var ro = new ResizeObserver(queueLayout);
     ro.observe(el.stage);
     ro.observe(el.laneTracks);
+    new ResizeObserver(function () { syncFeedFilterHint(); }).observe(el.feedFilters);
   }
 
   function openHelp() {

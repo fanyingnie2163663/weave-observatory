@@ -161,7 +161,7 @@ const callDefinition = {
     else if (data.arguments !== null && data.arguments !== undefined) {
       try { args = JSON.stringify(data.arguments) } catch (error) { args = '' }
     }
-    return { callId: String(data.callId), name: typeof data.name === 'string' ? data.name : 'tool', time: match.event.time, endTime: null, failed: false, args: clipText(args, 120) }
+    return { callId: String(data.callId), name: typeof data.name === 'string' ? data.name : 'tool', time: match.event.time, endTime: null, failed: false, args: clipText(args, 1200) }
   },
   update: (context, match) => {
     const message = match.event.data.message
@@ -221,7 +221,7 @@ const ptcDefinition = {
       time: match.event.time,
       endTime: null,
       failed: false,
-      args: clipText(args, 120),
+      args: clipText(args, 1200),
     }
   },
   update: (context, match) => ({

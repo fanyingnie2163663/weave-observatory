@@ -148,12 +148,6 @@ node tools/test-client-bundle.mjs --bundle dsh-client-ui-weave/lib/client.js --e
 - 事件流 actor/tag 仍使用功能名。
 
 
-### npm v0.2.0（2026-12-06）
-
-- 纳入 `weave-embed/` 构建源码（`build.mjs`、`README.md`、`src/`），使 `lib/client.js` 可直接从仓库源码复现。
-- 嵌入式 UI 刷新：优化纸本/夜色主题对比度、伴随墨色、顶部状态条与响应式任务/档案抽屉。
-- 修复矮视口（`932×353`）节点出界与抽屉滚动裁切、抽屉开启时缩放视口的状态同步、移动端超长文本换行与回看条显示。
-
 ### v0.2.1（2026-11-26 19:50 CST）
 
 - 树状图默认收起闲置分支（类似 DSH 侧边栏会话树）：可见集 = 主代理 + 运行中的子代理及其祖先路径；闲置子代理隐藏。
@@ -161,4 +155,26 @@ node tools/test-client-bundle.mjs --bundle dsh-client-ui-weave/lib/client.js --e
 - `state.expanded` 随数据刷新保留；新增的闲置成员会跟随父级展开状态；隐藏节点同时隐藏其边，布局只对可见节点重新排布。
 - 修复 `renderStage` 用 `className` 整体重写节点类导致 `is-tree-hidden` 被抹掉的问题。
 - 运行态来自 mapping 的 `agents[].running`（summary.running / subagentTiming.active）；没有 running 字段的演示数据保持全展开。
+
+### npm v0.2.0（2026-12-06）
+
+- 纳入 `weave-embed/` 构建源码（`build.mjs`、`README.md`、`src/`），使 `lib/client.js` 可直接从仓库源码复现。
+- 嵌入式 UI 刷新：优化纸本/夜色主题对比度、伴随墨色、顶部状态条与响应式任务/档案抽屉。
+- 修复矮视口（`932×353`）节点出界与抽屉滚动裁切、抽屉开启时缩放视口的状态同步、移动端超长文本换行与回看条显示。
+
+### v0.2.2（2026-12-06）
+
+- 修复拓扑图在无谱系数据或运行结束时塌缩为仅剩主代理的问题：小团队（≤8）与无谱系数据保持全员可见，全部可见时隐藏展开徽标，并同步隐藏不可见边上的消息粒子。
+- 阻塞告警改为数据驱动：`mapping.mjs` 为 `blocker` 附带阻塞任务负责人 `agent`，运行时优先高亮该智能体（保留 `lens` 演示回退）。
+- 矮视口（`stageHeight < 170`，如 `932×353`）改为单行横向排布可见节点，消除两行菱形布局在极矮画布中的纵向重叠。
+- 修复阻塞激活态下（`blocker.to > END`）紧凑阻塞条及泳道阻塞带在 `≤800px` 窄屏横向溢出的问题：右缘钳制到 `100%` 并为 `.wc-blocker-wrap` 增加 `overflow: hidden`。
+- UI 审美与可读性优化：提升 8.5–9.5px 极小标签字号至 10–10.5px（含图例、提示、页脚、档案角色行及阻塞条文本）、扩大 `.node-toggle` 至 18px、统一倍速选中态为朱砂淡底（`accent-wash`）、为 `.dossier` 增加滚动条、降低图谱水印透明度并在矮视口隐藏、清理未使用的 `is-tight` CSS 死规则。
+- 宿主浮层（状态提示与「读取本地历史数据」chip）跟随 DSH 明/暗主题配色，并将历史 chip 移至右下角避免遮挡头部控件，加载失败遮罩改为绝对定位覆盖。
+
+### v0.2.3（2026-12-06）
+
+- **P1-3 · 直播态真实进度与任务状态**：`mapping.mjs` 新增 `meta.running`（根会话/子代理运行态或未结束 turn），主代理 `running` 不再硬编码；运行时新增 `isLiveEdge(t)`，直播末尾按任务真实 `status`/`ready` 渲染（`completed`→完成、`in_progress`→执行中、`ready:false`→受阻/告警、其余→待命），进度环与 `statDone`/`taskCount` 按 `completed=1 / in_progress=0.5` 加权；无任务的直播运行中显示「进行中」半环呼吸态，无任务的直播完结显示 100%；历史回看与静态演示保持时间插值，未完成任务不再误判为完成。`v2/edition.js` 底部紧凑条完成数同步。
+- **P2-5 · 工具调用事件摘要化**：`eventTextOf()` 解析 `call` 事件的 JSON `args`，输出一行可读摘要（读取/编辑/写入文件、命令、`run_code` 首行或 description、grep/glob 搜索词），其余工具取首个短字符串字段或键名列表，JSON 解析失败回退原文本；`definitions.mjs` 事件参数截断上限 120→1200 字符以覆盖常见工具参数。
+- **P2-6 · 主代理显示名收敛与旁注首条防微裁**：主代理 `agents[0].name` 固定为「主代理」，完整会话标题保留在 `meta.goal`/`meta.shortGoal`/主代理 `title`；`embed.css` 将 `.feed-scroll` 顶部留白 4px→8px，修复首条旁注时间戳贴顶微裁。
+- 新增 `test-mapping.mjs` 单测（运行态 / 任务透传 / 工具摘要 / 显示名），并把直播进度、历史回看、旁注防裁与档案头折行断言纳入 `weave-embed/test/embed-regression.mjs`。
 

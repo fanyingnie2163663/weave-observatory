@@ -182,12 +182,137 @@ function eventLabelOf(event) {
   return { type: 'artifact', tag: '产出' }
 }
 
+/* ---------------------------------------------------------------------------
+ * P2-5：工具调用事件摘要化
+ * call 事件的 args 是（截断后的）JSON 字符串；能解析出对象时生成一行可读摘要，
+ * 解析失败则回退到原来的 name(args) 文本（随后仍按 180 字截断）。
+ * ------------------------------------------------------------------------- */
+const CALL_FILE_VERBS = [
+  { pattern: /^(?:read|view|cat|open)/, verb: '读取' },
+  { pattern: /^(?:edit|patch|replace)/, verb: '编辑' },
+  { pattern: /^(?:write|save|append)/, verb: '写入' },
+  { pattern: /^(?:create|mkdir|new)/, verb: '创建' },
+]
+const CALL_COMMAND_NAMES = new Set(['bash', 'shell', 'run_command', 'runcommand', 'exec', 'command', 'powershell', 'pwsh'])
+const CALL_SCRIPT_NAMES = new Set(['run_code', 'run_script', 'script', 'eval', 'node'])
+const CALL_SEARCH_NAMES = new Set(['grep', 'glob', 'search', 'find', 'find_files', 'web_search'])
+
+function inlineText(value, max) {
+  const text = String(value == null ? '' : value).replace(/\s+/g, ' ').trim()
+  if (text.length <= max) return text
+  return text.slice(0, max - 1) + '…'
+}
+
+/** 取代码/命令的第一行有效内容，去掉常见注释前缀。 */
+function firstMeaningfulLine(value) {
+  const lines = String(value == null ? '' : value).split(/\r?\n/)
+  for (const line of lines) {
+    let text = line.trim()
+    if (text === '') continue
+    text = text.replace(/^(?:\/\/+|#+|\/\*+|\*+)\s*/, '')
+    if (text === '' || text === '*/') continue
+    return text
+  }
+  return ''
+}
+
+/** 文件路径压缩：绝对路径取文件名，相对路径最多保留末两级。 */
+function shortPathOf(value) {
+  if (typeof value !== 'string') return ''
+  const text = value.trim().replace(/\\/g, '/')
+  if (text === '') return ''
+  const parts = text.split('/').filter((part) => part !== '')
+  if (parts.length === 0) return ''
+  if (/^[A-Za-z]:\//.test(text) || text.startsWith('/')) return parts[parts.length - 1]
+  if (parts.length <= 2) return parts.join('/')
+  return parts.slice(-2).join('/')
+}
+
+function callArgPath(args) {
+  if (args === null || typeof args !== 'object') return ''
+  for (const key of ['file_path', 'path', 'file', 'filename', 'target_path']) {
+    const candidate = shortPathOf(args[key])
+    if (candidate !== '') return candidate
+  }
+  if (Array.isArray(args.files)) {
+    for (const entry of args.files) {
+      const raw = entry !== null && typeof entry === 'object' ? (entry.path || entry.file_path || entry.file) : entry
+      const candidate = shortPathOf(raw)
+      if (candidate !== '') return candidate
+    }
+  }
+  return ''
+}
+
+function searchArgOf(args) {
+  if (args === null || typeof args !== 'object') return ''
+  for (const key of ['pattern', 'query', 'q', 'regex', 'needle', 'glob']) {
+    const value = args[key]
+    if (typeof value === 'string' && value.trim() !== '') return inlineText(value, 60)
+    if (Array.isArray(value) && value.length > 0 && typeof value[0] === 'string') return inlineText(value[0], 60)
+  }
+  if (Array.isArray(args.queries) && typeof args.queries[0] === 'string') return inlineText(args.queries[0], 60)
+  return ''
+}
+
+function callSummaryOf(event) {
+  const name = typeof event.name === 'string' ? event.name : 'tool'
+  let args = null
+  const raw = event.args
+  if (typeof raw === 'string' && raw !== '') {
+    try {
+      const parsed = JSON.parse(raw)
+      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) args = parsed
+    } catch (error) {
+      args = null
+    }
+  } else if (raw !== null && typeof raw === 'object' && !Array.isArray(raw)) {
+    args = raw
+  }
+  if (args === null) return ''
+  const bare = name.toLowerCase().replace(/^(?:ops|ego|dsh)_/, '')
+  for (const entry of CALL_FILE_VERBS) {
+    if (!entry.pattern.test(bare)) continue
+    const file = callArgPath(args)
+    if (file !== '') return entry.verb + ' ' + file
+    break
+  }
+  if (CALL_COMMAND_NAMES.has(bare)) {
+    const line = firstMeaningfulLine(args.command !== undefined ? args.command : (args.cmd !== undefined ? args.cmd : args.script))
+    if (line !== '') return '命令 ' + inlineText(line, 80)
+  }
+  if (CALL_SCRIPT_NAMES.has(bare)) {
+    const description = typeof args.description === 'string' ? args.description : ''
+    const summary = description.trim() !== ''
+      ? inlineText(description, 60)
+      : inlineText(firstMeaningfulLine(args.code !== undefined ? args.code : args.script), 60)
+    if (summary !== '') return '脚本 ' + summary
+  }
+  if (CALL_SEARCH_NAMES.has(bare)) {
+    const pattern = searchArgOf(args)
+    if (pattern !== '') return '搜索 ' + pattern
+  }
+  for (const key of Object.keys(args)) {
+    const value = args[key]
+    if (typeof value !== 'string') continue
+    const text = inlineText(value, 40)
+    if (text !== '') return inlineText(name + ' ' + text, 80)
+  }
+  const keys = Object.keys(args)
+  if (keys.length > 0) return inlineText(name + ' ' + keys.slice(0, 4).join('、'), 80)
+  return ''
+}
+
 function eventTextOf(event) {
   if (event.kind === 'prompt') {
     const prefix = event.sender ? event.sender + '：' : ''
     return prefix + (event.text || '')
   }
-  if (event.kind === 'call') return event.name + (event.args ? '(' + event.args + ')' : '()')
+  if (event.kind === 'call') {
+    const summary = callSummaryOf(event)
+    if (summary !== '') return summary
+    return (event.name || 'tool') + (event.args ? '(' + event.args + ')' : '()')
+  }
   return event.text || ''
 }
 
@@ -265,6 +390,13 @@ export function buildWeaveData(input) {
     agentRaw.set(id, segments)
   })
 
+  /* ---- live running state ----------------------------------------------- */
+  // P1-3：真实运行态——根会话运行中、任一子代理运行中、或存在未结束的 turn。
+  const mainRunning = (rootSummary && rootSummary.running === true)
+    || catalogRaw.some((row) => row.running === true)
+    || snapshotTurns.some((turn) => turn !== null && typeof turn === 'object'
+      && typeof turn.startTime === 'number' && typeof turn.endTime !== 'number')
+
   /* ---- activity compression -------------------------------------------- */
   const intervals = []
   for (const segment of mainRaw) intervals.push(segment)
@@ -293,7 +425,9 @@ export function buildWeaveData(input) {
   agentWork.set(rootId, mainWork)
   agents.push({
     id: rootId,
-    name: mainName,
+    // P2-6：主代理用固定短称谓，完整会话标题保留在 meta.goal / shortGoal 与 title。
+    name: '主代理',
+    title: fullMainName,
     roleCn: '编排者',
     roleEn: 'LEAD',
     icon: 'compass',
@@ -301,7 +435,7 @@ export function buildWeaveData(input) {
     model: 'main agent',
     parent: null,
     seal: '编',
-    running: true,
+    running: mainRunning,
     work: mainWork,
   })
 
@@ -458,11 +592,21 @@ export function buildWeaveData(input) {
     }
     if (blockedMapped.length > 0) {
       const deps = Array.isArray(blocked[0].blockedBy) ? blocked[0].blockedBy.map(String).join('、') : ''
+      // 多个任务可同时阻塞且负责人不同：agent 保留首个负责人以兼容旧运行时，
+      // agents 给出全部负责人集合，供运行时对所有相关智能体同步告警。
+      const blockerAgents = Array.from(new Set(
+        blockedMapped
+          .map((task) => (task !== null && typeof task.owner === 'string' ? task.owner : ''))
+          .filter((owner) => owner !== ''),
+      ))
+      const blockerAgent = blockerAgents.length > 0 ? blockerAgents[0] : undefined
       blocker = {
         from: round1(Math.min(from, timeline)),
         to: round1(Math.max(to, 0.5)),
         title: String(blocked[0].subject || '任务阻塞'),
         detail: deps !== '' ? '等待依赖：' + deps : String(blocked[0].description || '依赖未就绪的任务'),
+        ...(blockerAgent === undefined ? {} : { agent: blockerAgent }),
+        ...(blockerAgents.length === 0 ? {} : { agents: blockerAgents }),
       }
     }
   }
@@ -503,6 +647,8 @@ export function buildWeaveData(input) {
       playbackSeconds: Math.max(1, Math.round(timeline)),
       simulated: false,
       live: true,
+      // P1-3：真实运行态；直播末尾据此区分「进行中 / 100%」与真实任务进度。
+      running: mainRunning,
       activityCompressed: true,
       realDurationSeconds: round1(realSeconds(now, start)),
       tokens: {

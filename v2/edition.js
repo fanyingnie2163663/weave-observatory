@@ -39,6 +39,18 @@
   var DATA = window.WEAVE_DATA || { agents: [], tasks: [], meta: { duration: 700 } };
   var END = (DATA.meta && DATA.meta.duration) || 700;
 
+  /* [EMBED] P1-3：直播末尾按任务真实状态计完成数；静态演示与历史回看保持时间插值。 */
+  function isLiveEdge(t) {
+    return !!(DATA.meta && DATA.meta.live === true && END > 0 && t >= END - 0.05);
+  }
+  function taskDoneAt(task, t) {
+    var status = task && typeof task.status === "string" ? task.status : "";
+    if (isLiveEdge(t) && status !== "") return status === "completed";
+    if (t < task.end) return false;
+    if (status !== "" && status !== "completed") return false;
+    return true;
+  }
+
   /* 真实 token：优先使用 WEAVE_DATA.meta.tokens.segments（会话投影），
      仅原型演示数据没有该字段时退回模拟模型。真实值按工作段时长分摊，
      这样时间轴上的累计曲线仍然成立，但总量与来源真实。 */
@@ -273,7 +285,7 @@
       if (fill) fill.style.width = (pct * 100).toFixed(2) + "%";
       if (head) head.style.left = (pct * 100).toFixed(2) + "%";
       if (timeEl) timeEl.textContent = fmt(t);
-      var done = (DATA.tasks || []).filter(function (task) { return t >= task.end; }).length;
+      var done = (DATA.tasks || []).filter(function (task) { return taskDoneAt(task, t); }).length;
       if (statEl) statEl.textContent = done + " / " + (DATA.tasks || []).length + " 完成";
       if (track) {
         track.setAttribute("aria-valuenow", String(Math.round(t)));
@@ -1290,17 +1302,20 @@
         wasActive = true;
         queueRelayout();
       }
+      var spanEnd = Math.min(blocker.to, END);
+      var bandLeft = Math.max(0, Math.min(100, blocker.from / END * 100));
+      var bandWidth = Math.max(0, Math.min(100 - bandLeft, Math.max(0.4, spanEnd - blocker.from) / END * 100));
       if (laneBand.hidden) laneBand.hidden = false;
-      laneBand.style.left = (blocker.from / END * 100).toFixed(3) + "%";
-      laneBand.style.width = (duration / END * 100).toFixed(3) + "%";
+      laneBand.style.left = bandLeft.toFixed(3) + "%";
+      laneBand.style.width = bandWidth.toFixed(3) + "%";
       laneFill.style.width = (progress * 100).toFixed(2) + "%";
       laneText.textContent = bandText;
       laneBand.classList.toggle("is-resolved", resolved);
 
       if (wcWrap) {
         if (wcWrap.hidden) wcWrap.hidden = false;
-        wcBand.style.left = (blocker.from / END * 100).toFixed(3) + "%";
-        wcBand.style.width = (duration / END * 100).toFixed(3) + "%";
+        wcBand.style.left = bandLeft.toFixed(3) + "%";
+        wcBand.style.width = bandWidth.toFixed(3) + "%";
         wcFill.style.width = (progress * 100).toFixed(2) + "%";
         wcText.textContent = bandText;
         wcBand.classList.toggle("is-resolved", resolved);

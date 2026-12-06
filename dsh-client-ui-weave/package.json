@@ -1,6 +1,6 @@
 {
   "name": "dsh-client-ui-weave",
-  "version": "0.2.0",
+  "version": "0.2.3",
   "description": "把 Weave 织造观测台做成 DSH Web 会话视图：可暂停、可回拉的多智能体协作观测界面。",
   "type": "module",
   "main": "lib/index.js",

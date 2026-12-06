@@ -452,6 +452,26 @@
     } catch (e) { /* ignore */ }
   }
 
+  /* 目标标题折叠：嵌入态默认收成单行摘要，点击「展开 / 收起」切换。 */
+  function initHeadlineToggle() {
+    var headline = document.querySelector(".headline");
+    if (!headline || headline.getAttribute("data-toggle-ready") === "1") return;
+    headline.setAttribute("data-toggle-ready", "1");
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "headline-toggle";
+    btn.setAttribute("aria-expanded", "false");
+    btn.setAttribute("aria-label", "展开或收起完整目标");
+    btn.textContent = "展开";
+    btn.addEventListener("click", function () {
+      var expanded = headline.classList.toggle("is-expanded");
+      btn.setAttribute("aria-expanded", expanded ? "true" : "false");
+      btn.textContent = expanded ? "收起" : "展开";
+      try { window.dispatchEvent(new Event("resize")); } catch (e) { /* ignore */ }
+    });
+    headline.appendChild(btn);
+  }
+
   function start() {
     listen(window, "message", onMessage);
     listen(window, "error", function (e) {
@@ -461,6 +481,7 @@
       reportError("unhandledrejection", e.reason);
     });
     ensurePanelControls();
+    initHeadlineToggle();
     listen(window, "resize", syncPanelOnResize);
     bindUserEvents();
     listen(historyButton, "click", requestHistory);

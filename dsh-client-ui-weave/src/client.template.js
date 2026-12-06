@@ -296,13 +296,8 @@ function WeaveView(props) {
     if (acked) post({ type: 'weave:theme', theme: theme })
   }, [theme, acked, post])
 
+  var isDark = theme === 'dark'
   var children = []
-  if (failed) {
-    children.push(React.createElement('div', {
-      key: 'error',
-      style: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--dsw-alias-label-tertiary)', fontSize: '13px' },
-    }, t('error')))
-  }
   children.push(React.createElement('iframe', {
     key: 'frame',
     ref: iframeRef,
@@ -313,13 +308,26 @@ function WeaveView(props) {
     onError: function () { setFailed(true) },
     style: { border: '0', width: '100%', height: '100%', display: 'block', background: 'transparent', colorScheme: 'normal' },
   }))
+  if (failed) {
+    children.push(React.createElement('div', {
+      key: 'error',
+      style: {
+        position: 'absolute', inset: 0, zIndex: 4,
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        background: 'var(--dsw-alias-bg-primary, transparent)',
+        color: 'var(--dsw-alias-label-tertiary)', fontSize: '13px',
+      },
+    }, t('error')))
+  }
   if (status !== '' && !failed) {
     children.push(React.createElement('div', {
       key: 'status',
       style: {
         position: 'absolute', left: '10px', bottom: '10px', zIndex: 2, pointerEvents: 'none',
-        padding: '4px 9px', borderRadius: '4px', background: 'rgba(20,17,13,0.82)',
-        color: '#efe6d6', fontSize: '12px', lineHeight: '18px',
+        padding: '4px 9px', borderRadius: '4px',
+        background: isDark ? 'rgba(233,231,222,0.92)' : 'rgba(36,37,32,0.86)',
+        color: isDark ? '#171815' : '#f4f2ec',
+        fontSize: '12px', lineHeight: '18px',
       },
     }, status))
   }
@@ -331,9 +339,12 @@ function WeaveView(props) {
       onClick: function () { runHistory() },
       title: '从本地会话历史补读更早的数据',
       style: {
-        position: 'absolute', top: '48px', right: '8px', zIndex: 3,
-        padding: '4px 10px', border: '1px solid rgba(178,58,38,0.5)', borderRadius: '4px',
-        background: 'rgba(247,242,231,0.94)', color: '#8a2e1e',
+        position: 'absolute', bottom: '10px', right: '10px', zIndex: 3,
+        padding: '4px 10px',
+        border: isDark ? '1px solid rgba(226,130,104,0.5)' : '1px solid rgba(173,65,45,0.45)',
+        borderRadius: '4px',
+        background: isDark ? 'rgba(32,34,30,0.94)' : 'rgba(251,250,246,0.94)',
+        color: isDark ? '#f0a08a' : '#893221',
         fontSize: '12px', lineHeight: '18px', cursor: 'pointer',
       },
     }, histStatus !== '' ? histStatus : '读取本地历史数据'))
@@ -395,18 +406,39 @@ function loadHistoryFor(ctx, sessionId, maxPages) {
 }
 
 var sources = new Map()
+/* 桌面端会长期保持在线并打开大量历史会话：缓存设上限并按 LRU 淘汰，
+   避免订阅对象与投影缓存随会话数无限累积。 */
+var SOURCE_CACHE_LIMIT = 16
 
 function sourceFor(ctx, sessionId) {
   var key = String(sessionId)
   var existing = sources.get(key)
-  if (existing !== undefined) return existing
+  if (existing !== undefined) {
+    // Map 保持插入序：命中后删/重插即把该项移到队尾，队首即最久未用。
+    sources.delete(key)
+    sources.set(key, existing)
+    return existing
+  }
   var source = makeWeaveSource(ctx, sessionId)
   sources.set(key, source)
+  while (sources.size > SOURCE_CACHE_LIMIT) {
+    var oldestKey = sources.keys().next().value
+    var oldest = sources.get(oldestKey)
+    sources.delete(oldestKey)
+    try { oldest.dispose() } catch (error) {}
+  }
   return source
 }
 
 function apply(ctx) {
-  ctx.effect(function () { return ctx.locale.register(NS, { zh: zh, en: { 'view.weave': 'Weave', 'view.weave.aria': 'Weave multi-agent observatory' } }) }, 'client-ui-weave: dictionaries')
+  ctx.effect(function () { return ctx.locale.register(NS, { zh: zh, en: {
+    'view.weave': 'Weave',
+    'view.weave.aria': 'Weave multi-agent observatory',
+    'empty.title': 'No collaboration data yet',
+    'empty.body': 'Start team collaboration or spawn a subagent and the weave graph, lanes and event stream will appear here.',
+    'loading': 'Weaving…',
+    'error': 'Weave view failed to load',
+  } }) }, 'client-ui-weave: dictionaries')
   var t = ctx.locale.bind(NS)
   try {
     registerWeaveTarget(ctx)
